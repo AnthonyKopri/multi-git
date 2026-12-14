@@ -4,15 +4,21 @@ import { describe, expect, it } from 'vitest';
 import {
   CHECKSUM_ASSET,
   assetBasename,
+  compareBuildVersions,
   compareVersions,
   findAsset,
+  isNightlyBuild,
   isPrereleaseBuild,
   lookupChecksum,
+  newerReleases,
   parseChecksumManifest,
+  parseNightlyVersion,
   parseReleaseTag,
   parseVersion,
   releasePageUrl,
   selectUpdate,
+  updateChannel,
+  usableNightlyReleases,
   usableReleases
 } from '../src/main/update/release-feed';
 import type { UpdateArtifact } from '../src/main/update/release-feed';
@@ -275,5 +281,141 @@ describe('agreement with the release pipeline', () => {
 
   it('parses the tag format the release script produces', () => {
     expect(parseReleaseTag(releaseAssets.releaseTag('3.2.0'))).toEqual([3, 2, 0]);
+  });
+});
+
+describe('the nightly channel', () => {
+  /** A nightly as the Release workflow publishes it: a prerelease. */
+  function nightly(version: string, overrides: Record<string, unknown> = {}, assetNames?: string[]) {
+    return release(version, { prerelease: true, ...overrides }, assetNames);
+  }
+
+  const NIGHTLY = '6.0.2-nightly.20261215.41';
+
+  it('reads a nightly version as numbers, and nothing else as one', () => {
+    expect(parseNightlyVersion(NIGHTLY)).toEqual([6, 0, 2, 20261215, 41]);
+    expect(isNightlyBuild(NIGHTLY)).toBe(true);
+    for (const other of ['6.0.2', '6.0.2-beta.1', '6.0.2-nightly', '6.0.2-nightly.2026121.1', '6.0.2-nightly.20261215', 42]) {
+      expect(parseNightlyVersion(other), String(other)).toBeNull();
+    }
+    expect(updateChannel(NIGHTLY)).toBe('nightly');
+    expect(updateChannel('6.0.1')).toBe('stable');
+    expect(updateChannel('6.0.2-beta.1')).toBe('stable');
+  });
+
+  it('orders builds by version, then day, then run, with the release above its nightlies', () => {
+    const ordered = [
+      '6.0.1',
+      '6.0.2-nightly.20261214.40',
+      '6.0.2-nightly.20261215.9',
+      '6.0.2-nightly.20261215.41',
+      '6.0.2',
+      '6.0.3-nightly.20261201.1'
+    ];
+    for (let i = 0; i < ordered.length - 1; i++) {
+      expect(compareBuildVersions(ordered[i]!, ordered[i + 1]!), `${ordered[i]} < ${ordered[i + 1]}`).toBeLessThan(0);
+      expect(compareBuildVersions(ordered[i + 1]!, ordered[i]!)).toBeGreaterThan(0);
+    }
+    expect(compareBuildVersions(NIGHTLY, NIGHTLY)).toBe(0);
+    expect(compareBuildVersions('6.0.2-beta.1', '6.0.2')).toBeLessThan(0);
+    expect(compareBuildVersions('not a version', '0.0.1')).toBeLessThan(0);
+  });
+
+  it('offers a nightly copy the newest later nightly', () => {
+    const releases = [
+      nightly('6.0.2-nightly.20261216.44'),
+      nightly('6.0.2-nightly.20261217.45'),
+      nightly('6.0.2-nightly.20261215.41'),
+      nightly('6.0.2-nightly.20261214.39')
+    ];
+    expect(pick(releases, NIGHTLY)?.version).toBe('6.0.2-nightly.20261217.45');
+    expect(pick(releases, '6.0.2-nightly.20261217.45')).toBeNull();
+  });
+
+  it('compares the run numerically, so run 100 follows run 99 on the same day', () => {
+    const releases = [nightly('6.0.2-nightly.20261215.100')];
+    expect(pick(releases, '6.0.2-nightly.20261215.99')?.version).toBe('6.0.2-nightly.20261215.100');
+  });
+
+  it('keeps a nightly copy on its channel when a stable release lands', () => {
+    const releases = [release('6.0.2'), release('7.0.0'), nightly('6.0.2-nightly.20261214.39')];
+    expect(pick(releases, NIGHTLY)).toBeNull();
+    expect(pick([...releases, nightly('6.0.3-nightly.20261222.50')], NIGHTLY)?.version).toBe(
+      '6.0.3-nightly.20261222.50'
+    );
+  });
+
+  it('never offers a nightly to a stable copy, or to a beta', () => {
+    const releases = [nightly('6.0.2-nightly.20261215.41'), nightly('7.0.0-nightly.20261215.42')];
+    expect(pick(releases, '6.0.1')).toBeNull();
+    expect(pick(releases, '6.0.2-beta.1')).toBeNull();
+    expect(usableReleases(releases)).toEqual([]);
+  });
+
+  it('takes only published prereleases with exactly the nightly tag', () => {
+    const lookalikes = [
+      // Not marked as a prerelease: stable copies would see it as the latest
+      // release on GitHub, so nightlies refuse it too.
+      nightly('6.0.3-nightly.20261222.50', { prerelease: false }),
+      nightly('6.0.3-nightly.20261222.51', { draft: true }),
+      nightly('6.0.3-nightly.20261222.52', { tag_name: 'Release_v6.0.3-nightly.20261222.52-x' }),
+      nightly('6.0.3-nightly.20261222.53', { tag_name: 'v6.0.3-nightly.20261222.53' }),
+      nightly('6.0.3-beta.1')
+    ];
+    expect(usableNightlyReleases(lookalikes)).toEqual([]);
+    expect(pick(lookalikes, NIGHTLY)).toBeNull();
+    expect(usableNightlyReleases('nope')).toEqual([]);
+  });
+
+  it('needs this build’s own asset and the checksums, like any release', () => {
+    const later = '6.0.2-nightly.20261216.44';
+    const withoutPortable = nightly(later, {}, [`Multi-Git-Client-Setup-${later}.exe`, CHECKSUM_ASSET]);
+    expect(pick([withoutPortable], NIGHTLY, 'installer')?.version).toBe(later);
+    expect(pick([withoutPortable], NIGHTLY, 'portable')).toBeNull();
+    expect(pick([nightly(later, {}, [`Multi-Git-Client-Setup-${later}.exe`])], NIGHTLY)).toBeNull();
+  });
+
+  it('honours a skipped nightly', () => {
+    const releases = [nightly('6.0.2-nightly.20261216.44')];
+    expect(
+      selectUpdate({ releases, currentVersion: NIGHTLY, installKind: 'installer', skippedVersion: '6.0.2-nightly.20261216.44' })
+    ).toBeNull();
+  });
+
+  it('lists newer releases newest first, for the terminal edition', () => {
+    const releases = [nightly('6.0.2-nightly.20261216.44'), nightly('6.0.2-nightly.20261217.45'), release('6.0.2')];
+    expect(newerReleases(releases, NIGHTLY).map((candidate) => candidate.version)).toEqual([
+      '6.0.2-nightly.20261217.45',
+      '6.0.2-nightly.20261216.44'
+    ]);
+    expect(newerReleases(releases, '6.0.1').map((candidate) => candidate.version)).toEqual(['6.0.2']);
+    expect(newerReleases(releases, 'garbage')).toEqual([]);
+  });
+
+  it('opens a nightly’s own release page on a Mac', () => {
+    const candidate = pick([nightly('6.0.2-nightly.20261216.44', {}, [
+      assetBasename('macos', '6.0.2-nightly.20261216.44'),
+      CHECKSUM_ASSET
+    ])], NIGHTLY, 'macos');
+    expect(releasePageUrl(candidate!.tag)).toBe(
+      'https://github.com/AnthonyKopri/multi-git/releases/tag/Release_v6.0.2-nightly.20261216.44'
+    );
+  });
+
+  it('agrees with the version scripts/nightly.cjs makes', () => {
+    const require = createRequire(import.meta.url);
+    const script = require('../scripts/nightly.cjs') as {
+      nightlyVersion(options: { packageVersion: string; released: boolean; date: string; run: string }): string;
+      isNightlyVersion(version: string): boolean;
+    };
+    const releaseAssets = require('../scripts/release-assets.js') as { releaseTag(version: string): string };
+
+    const made = script.nightlyVersion({ packageVersion: '6.0.1', released: true, date: '20261215', run: '41' });
+    expect(made).toBe(NIGHTLY);
+    expect(isNightlyBuild(made)).toBe(true);
+    expect(usableNightlyReleases([nightly(made, { tag_name: releaseAssets.releaseTag(made) })])).toHaveLength(1);
+    for (const version of ['6.0.2', '6.0.2-beta.1', '6.0.2-nightly.20261215', NIGHTLY, '6.0.2-nightly.20261215.41.1']) {
+      expect(script.isNightlyVersion(version), version).toBe(isNightlyBuild(version));
+    }
   });
 });

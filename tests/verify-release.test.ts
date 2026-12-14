@@ -6,7 +6,7 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CHECKSUM_ASSET, assetBasename, parseReleaseTag } from '../src/main/update/release-feed';
+import { CHECKSUM_ASSET, assetBasename, parseReleaseTag, usableNightlyReleases } from '../src/main/update/release-feed';
 import type { UpdateArtifact } from '../src/main/update/release-feed';
 
 const EVERY_BUILD: UpdateArtifact[] = ['installer', 'portable', 'macos', 'appimage', 'deb', 'rpm'];
@@ -15,9 +15,11 @@ interface VerifyScriptApi {
   parseArgs(argv: string[]): Record<string, string | boolean>;
   parseChecksumManifest(text: string): Map<string, string>;
   highestOffer(releases: unknown[], version: string): string | null;
+  highestNightlyOffer(releases: unknown[], version: string): string | null;
   authHeaders(env: Record<string, string | undefined>): Record<string, string>;
   verify(options: { version: string; tag: string; repo: string }): Promise<number>;
   RELEASE_TAG: RegExp;
+  NIGHTLY_TAG: RegExp;
 }
 
 const require = createRequire(import.meta.url);
@@ -59,6 +61,25 @@ describe('agreement with the updater', () => {
         verify.RELEASE_TAG.test(tag),
         `verify-release.js and release-feed.ts disagree about "${tag}"`
       ).toBe(parseReleaseTag(tag) !== null);
+    }
+  });
+
+  it('accepts and rejects exactly the nightly tags a nightly copy does', () => {
+    const nightlyTags = [
+      ...tags,
+      'Release_v6.0.2-nightly.20261215.41',
+      'Release_v10.0.0-nightly.20270101.1',
+      'Release_v6.0.2-nightly.20261215',
+      'Release_v6.0.2-nightly.2026121.41',
+      'Release_v6.0.2-nightly.20261215.41.2',
+      'Release_v6.0.2-Nightly.20261215.41',
+      'v6.0.2-nightly.20261215.41'
+    ];
+    for (const tag of nightlyTags) {
+      expect(
+        verify.NIGHTLY_TAG.test(tag),
+        `verify-release.js and release-feed.ts disagree about the nightly "${tag}"`
+      ).toBe(usableNightlyReleases([{ tag_name: tag, prerelease: true }]).length === 1);
     }
   });
 
@@ -202,5 +223,75 @@ describe('running every check against a release', () => {
     const missing = `Multi-Git-Terminal-${VERSION}-Linux-arm64.tar.gz`;
     const failures = await run(published(basenames.filter((name) => name !== missing)));
     expect(failures).toBeGreaterThan(0);
+  });
+});
+
+describe('checking a nightly build', () => {
+  const NIGHTLY = '6.0.2-nightly.20261215.41';
+  const TAG = `Release_v${NIGHTLY}`;
+  const MANIFEST_URL = `https://github.com/${CHECKSUM_ASSET}`;
+
+  const basenames = (
+    require('../scripts/release-assets.js') as {
+      resolveReleaseAssets(options: { version: string; targetName: string }): { basename: string }[];
+    }
+  )
+    .resolveReleaseAssets({ version: NIGHTLY, targetName: 'release' })
+    .map((asset) => asset.basename);
+
+  function nightly(version: string, overrides: Record<string, unknown> = {}) {
+    return release(version, { prerelease: true, ...overrides });
+  }
+
+  async function run(body: Record<string, unknown>, others: unknown[] = []): Promise<number> {
+    const manifest = basenames.map((name) => `${DIGEST}  ${name}`).join('\n');
+    const original = globalThis.fetch;
+    const quiet = vi.spyOn(console, 'log').mockImplementation(() => {});
+    globalThis.fetch = (async (url: string) =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => [body, ...others],
+        text: async () => (url === MANIFEST_URL ? manifest : '')
+      }) as Response) as typeof fetch;
+    try {
+      return await verify.verify({ version: NIGHTLY, tag: TAG, repo: 'owner/repo' });
+    } finally {
+      globalThis.fetch = original;
+      quiet.mockRestore();
+    }
+  }
+
+  const complete = (overrides: Record<string, unknown> = {}) => ({
+    ...release(NIGHTLY, { prerelease: true, ...overrides }, [...basenames, CHECKSUM_ASSET])
+  });
+
+  it('passes a nightly published as a prerelease with every package', async () => {
+    await expect(run(complete())).resolves.toBe(0);
+  });
+
+  it('fails a nightly that is not marked as a prerelease', async () => {
+    await expect(run(complete({ prerelease: false }))).resolves.toBeGreaterThan(0);
+  });
+
+  it('fails when a newer nightly is already out', async () => {
+    const later = '6.0.2-nightly.20261216.42';
+    const newer = release(later, { prerelease: true }, [
+      ...EVERY_BUILD.map((kind) => assetBasename(kind, later)),
+      CHECKSUM_ASSET
+    ]);
+    await expect(run(complete(), [newer])).resolves.toBeGreaterThan(0);
+  });
+
+  it('works out what a nightly copy would be offered', () => {
+    expect(verify.highestNightlyOffer([nightly(NIGHTLY)], NIGHTLY)).toBe(TAG);
+    expect(
+      verify.highestNightlyOffer([nightly(NIGHTLY), nightly('6.0.2-nightly.20261215.100')], NIGHTLY)
+    ).toBe('Release_v6.0.2-nightly.20261215.100');
+    // Stable releases, drafts and nightlies without the flag are not offered.
+    expect(verify.highestNightlyOffer([release('7.0.0')], NIGHTLY)).toBeNull();
+    expect(verify.highestNightlyOffer([nightly(NIGHTLY, { draft: true })], NIGHTLY)).toBeNull();
+    expect(verify.highestNightlyOffer([nightly(NIGHTLY, { prerelease: false })], NIGHTLY)).toBeNull();
+    expect(verify.highestNightlyOffer([nightly('6.0.2-nightly.20261214.40')], NIGHTLY)).toBeNull();
   });
 });

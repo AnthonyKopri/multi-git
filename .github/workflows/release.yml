@@ -15,15 +15,29 @@
 #
 # A failed run is safe to re-run: a draft it left behind is reused, and its
 # assets replaced.
+#
+# With channel 'nightly', run on the nightly branch, it publishes a nightly
+# build instead: the same thirteen files, versioned x.y.z-nightly.YYYYMMDD.N by
+# scripts/nightly.cjs (which also gives them the starry nightly icon), as a
+# GitHub prerelease. Only nightly copies are offered it, and only the seven
+# newest nightlies are kept.
+#
+#   gh workflow run release.yml --ref nightly -f channel=nightly
 name: Release
 
 run-name: >-
   ${{ (github.event_name == 'pull_request' || inputs.dry_run) && 'Release dry run'
-      || (inputs.draft && 'Release draft' || 'Release') }} from ${{ github.ref_name }}
+      || (inputs.channel == 'nightly' && 'Nightly build'
+      || (inputs.draft && 'Release draft' || 'Release')) }}${{ inputs.dry_run && inputs.channel == 'nightly' && ' (nightly)' || '' }} from ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
+      channel:
+        description: stable releases from main; nightly builds from the nightly branch
+        type: choice
+        options: [stable, nightly]
+        default: stable
       draft:
         description: Stop at a draft, to edit the notes before publishing it yourself
         type: boolean
@@ -44,10 +58,12 @@ on:
       - docs/images/multi-git-logo.ico
       - docs/images/multi-git-logo.png
       - docs/images/multi-git_icon.svg
+      - docs/images/nightly/**
       - scripts/after-pack.js
       - scripts/before-pack.cjs
       - scripts/build-terminal.cjs
       - scripts/changelog.js
+      - scripts/nightly.cjs
       - scripts/release-assets.js
       - scripts/release-notes.js
       - scripts/terminal-package.cjs
@@ -71,12 +87,17 @@ jobs:
     name: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      # actions: read is for the run's own start date, which names a nightly.
+      actions: read
+      contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       mode: ${{ steps.plan.outputs.mode }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
       existing: ${{ steps.plan.outputs.existing }}
+      channel: ${{ steps.plan.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,8 +114,21 @@ jobs:
           EVENT: ${{ github.event_name }}
           DRY_RUN: ${{ inputs.dry_run }}
           DRAFT: ${{ inputs.draft }}
+          CHANNEL: ${{ inputs.channel || 'stable' }}
         run: |
           version=$(node -p "require('./package.json').version")
+          if [ "$CHANNEL" = nightly ]; then
+            # The next release's version, with a suffix that sorts by day and
+            # run. Both come from the run, not the clock, so a re-run, even on
+            # a later day, names the same build and reuses its own draft.
+            released=()
+            if [ -n "$(git ls-remote --tags origin "refs/tags/Release_v$version")" ]; then
+              released=(--released)
+            fi
+            created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+            day=$(date -u -d "$created" +%Y%m%d)
+            version=$(node scripts/nightly.cjs version --date "$day" --run "$GITHUB_RUN_NUMBER" "${released[@]}")
+          fi
           # releaseTag() refuses a version the release scripts cannot name.
           tag=$(node -e "console.log(require('./scripts/release-assets').releaseTag(process.argv[1]))" "$version")
 
@@ -114,14 +148,22 @@ jobs:
 
           existing=none
           if [ "$mode" != dry-run ]; then
-            if [ "$mode" = publish ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            if [ "$mode" = publish ] && [ "$CHANNEL" = stable ] && [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::Releases are published from main, and this run is on $GITHUB_REF_NAME. Run it on main, or tick 'draft' or 'dry run' to try a branch."
+              exit 1
+            fi
+            if [ "$mode" = publish ] && [ "$CHANNEL" = nightly ] && [ "$GITHUB_REF" != refs/heads/nightly ]; then
+              echo "::error::Nightly builds are published from the nightly branch, and this run is on $GITHUB_REF_NAME. Run it on nightly, or tick 'dry run' to try a branch."
               exit 1
             fi
 
             if state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
               if [ "$state" != true ]; then
-                echo "::error::$tag is already released. Prepare the next version first: npm run release:prepare -- --bump patch"
+                if [ "$CHANNEL" = nightly ]; then
+                  echo "::error::$tag is already published. Start a new run rather than re-running this one."
+                else
+                  echo "::error::$tag is already released. Prepare the next version first: npm run release:prepare -- --bump patch"
+                fi
                 exit 1
               fi
               existing=draft
@@ -141,6 +183,7 @@ jobs:
             echo "mode=$mode"
             echo "prerelease=$prerelease"
             echo "existing=$existing"
+            echo "channel=$CHANNEL"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -152,6 +195,7 @@ jobs:
             echo "| Mode | $mode |"
             echo "| Commit | ${GITHUB_SHA:0:12} on $GITHUB_REF_NAME |"
             echo "| Prerelease | $prerelease |"
+            echo "| Channel | $CHANNEL |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   ci:
@@ -223,6 +267,14 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Make this the nightly build
+        # The version and the starry icon, on this runner only.
+        if: needs.plan.outputs.channel == 'nightly'
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/nightly.cjs stamp "$VERSION"
+
       - name: Compile
         run: npm run compile
 
@@ -292,6 +344,14 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Make this the nightly build
+        # The version and the starry icon, on this runner only.
+        if: needs.plan.outputs.channel == 'nightly'
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/nightly.cjs stamp "$VERSION"
 
       - name: Compile
         run: npm run compile
@@ -453,6 +513,14 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Make this the nightly build
+        # The version and the starry icon, on this runner only.
+        if: needs.plan.outputs.channel == 'nightly'
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/nightly.cjs stamp "$VERSION"
 
       - name: Install the tools to build and run the packages
         # rpmbuild makes the .rpm. libfuse2 is what an AppImage needs to run,
@@ -738,6 +806,14 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Make this the nightly build
+        # The version and the starry icon, on this runner only.
+        if: needs.plan.outputs.channel == 'nightly'
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/nightly.cjs stamp "$VERSION"
+
       - name: Compile
         run: npm run compile
 
@@ -854,6 +930,7 @@ jobs:
       MODE: ${{ needs.plan.outputs.mode }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
       EXISTING: ${{ needs.plan.outputs.existing }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -871,7 +948,19 @@ jobs:
 
       - name: Write the release notes
         run: |
-          node scripts/release-notes.js --version "$VERSION" --tag "$TAG" --out "$RUNNER_TEMP/notes.md"
+          options=()
+          if [ "$CHANNEL" = nightly ]; then
+            # What the nightly branch has that the last release has not: its
+            # Unreleased changelog entries, which release-notes.js quotes for a
+            # version with no heading of its own.
+            {
+              echo "A nightly build of the [nightly branch]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA) at commit ${GITHUB_SHA:0:12}, ahead of the next release. It has passed CI and every check a release does, but has not yet had its week on the nightly branch."
+              echo
+              echo "Install it over a stable copy to follow the nightlies: it updates to each newer nightly, and not to stable releases. To go back, install a stable release over it. Nightlies carry a starry icon, so the two are easy to tell apart."
+            } > "$RUNNER_TEMP/intro.md"
+            options=(--branch nightly --intro "$RUNNER_TEMP/intro.md")
+          fi
+          node scripts/release-notes.js --version "$VERSION" --tag "$TAG" "${options[@]}" --out "$RUNNER_TEMP/notes.md"
           {
             echo '### Release notes'
             echo
@@ -906,8 +995,12 @@ jobs:
             if [ "$PRERELEASE" = true ]; then
               flags+=(--prerelease)
             fi
+            title="Multi-Git v$VERSION"
+            if [ "$CHANNEL" = nightly ]; then
+              title="Multi-Git nightly v$VERSION"
+            fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
-              --target "$GITHUB_SHA" --title "Multi-Git v$VERSION" \
+              --target "$GITHUB_SHA" --title "$title" \
               --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           fi
 
@@ -923,7 +1016,9 @@ jobs:
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
       - name: Check an installed copy will be offered it
-        if: env.MODE == 'publish' && env.PRERELEASE == 'false'
+        # A nightly is checked as a nightly copy would see it: a prerelease,
+        # offered only to nightlies. Any other prerelease is offered to nobody.
+        if: env.MODE == 'publish' && (env.PRERELEASE == 'false' || env.CHANNEL == 'nightly')
         run: |
           # GitHub's release list can lag a few seconds behind publishing.
           for attempt in 1 2 3 4; do
@@ -946,3 +1041,19 @@ jobs:
             echo "### Released: [$TAG]($url)" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::Released $TAG: $url"
           fi
+
+      - name: Keep the seven newest nightlies
+        # Each nightly is thirteen files, and the updater reads only the newest
+        # thirty releases, so older nightlies would crowd out stable ones. A
+        # nightly copy only ever wants the newest.
+        if: env.MODE == 'publish' && env.CHANNEL == 'nightly'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name' \
+            | grep -E '^Release_v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$' \
+            | sed -E 's/^Release_v([0-9]+)\.([0-9]+)\.([0-9]+)-nightly\.([0-9]+)\.([0-9]+)$/\1 \2 \3 \4 \5 &/' \
+            | sort -k1,1nr -k2,2nr -k3,3nr -k4,4nr -k5,5nr | cut -d' ' -f6 > "$RUNNER_TEMP/nightlies.txt" || true
+          tail -n +8 "$RUNNER_TEMP/nightlies.txt" | while read -r old; do
+            echo "Removing $old"
+            gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done

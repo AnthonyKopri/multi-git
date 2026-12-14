@@ -1,7 +1,8 @@
 // `multi-git update`: the terminal edition updating itself, when asked.
 //
-// Never automatic. `--check` only reports. Without it, the newest stable
-// release carrying this platform's package is downloaded, checked against the
+// Never automatic. `--check` only reports. Without it, the newest release of
+// this copy's channel (stable, or nightly for a nightly build) carrying this
+// platform's package is downloaded, checked against the
 // release's SHA256SUMS.txt, unpacked with the same refusals the desktop's
 // installer applies, run once from a staging folder, and only then switched
 // to. A session already running keeps the version it started with.
@@ -11,12 +12,11 @@ import path from 'node:path';
 
 import {
   RELEASES_URL,
-  compareVersions,
   findAsset,
   lookupChecksum,
+  newerReleases,
   parseChecksumManifest,
-  parseVersion,
-  usableReleases
+  parseVersion
 } from '../../main/update/release-feed';
 import { appRoot, appVersion, fromAppRoot } from '../app-root';
 import { activatePayload, defaultEnvironment, rollbackTerminal } from './install';
@@ -62,9 +62,8 @@ export function rollbackUpdate(): TerminalInstallationStatus {
 }
 
 export async function updateTerminal(checkOnly: boolean): Promise<UpdateCheck | (UpdateCheck & { installed: TerminalInstallationStatus })> {
-  const current = parseVersion(appVersion());
-  if (!current) {
-    throw new Error('Only stable versions update themselves. Install a release from the downloads page.');
+  if (!parseVersion(appVersion())) {
+    throw new Error('Only released versions update themselves. Install a release from the downloads page.');
   }
 
   const response = await fetch(RELEASES_URL, {
@@ -75,11 +74,9 @@ export async function updateTerminal(checkOnly: boolean): Promise<UpdateCheck | 
     throw new Error(`Could not read the releases from GitHub (HTTP ${response.status}).`);
   }
 
-  const candidates = usableReleases(await response.json())
-    .filter((release) => compareVersions(parseVersion(release.version)!, current) > 0)
-    .filter((release) => findAsset(release, terminalPackageName(release.version)) && findAsset(release, 'SHA256SUMS.txt'))
-    .sort((a, b) => compareVersions(parseVersion(b.version)!, parseVersion(a.version)!));
-  const release = candidates[0];
+  const release = newerReleases(await response.json(), appVersion()).find(
+    (candidate) => findAsset(candidate, terminalPackageName(candidate.version)) && findAsset(candidate, 'SHA256SUMS.txt')
+  );
 
   const check: UpdateCheck = {
     currentVersion: appVersion(),

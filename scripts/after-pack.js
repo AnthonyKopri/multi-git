@@ -39,7 +39,9 @@ module.exports = async (context) => {
   const [language = DEFAULT_LANGUAGE] = versionInfo.getAllLanguagesForStringValues();
   const fileVersion = appInfo.shortVersion || appInfo.buildVersion;
 
-  versionInfo.setFileVersion(fileVersion);
+  // The fixed field is four numbers. Given 6.0.2-nightly.20261215.41 itself,
+  // resedit would read 6.0.0.65535; the suffix stays in the string below.
+  versionInfo.setFileVersion(appInfo.getVersionInWeirdWindowsForm());
   versionInfo.setProductVersion(
     appInfo.shortVersionWindows || appInfo.getVersionInWeirdWindowsForm()
   );

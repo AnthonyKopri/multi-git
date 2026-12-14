@@ -37,6 +37,14 @@ const DEFAULT_REPO = 'AnthonyKopri/multi-git';
  */
 const RELEASE_TAG = /^Release_v(\d+)\.(\d+)\.(\d+)$/;
 
+/**
+ * Must stay identical to NIGHTLY_TAG in src/main/update/release-feed.ts, for
+ * the same reason, and is tested the same way. A nightly build is checked
+ * against what a nightly copy looks for: a prerelease with this tag.
+ */
+const NIGHTLY_TAG = /^Release_v((\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})\.(\d+))$/;
+const NIGHTLY_VERSION = /^(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})\.(\d+)$/;
+
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const USER_AGENT = 'Multi-Git-Client';
 
@@ -223,8 +231,24 @@ async function verify(options) {
 
   // 2. Tag format. The single most likely thing to be wrong, and the one that
   //    fails most quietly.
+  const nightly = NIGHTLY_VERSION.test(version);
   const parsed = RELEASE_TAG.exec(tag);
-  if (!parsed) {
+  if (nightly) {
+    const match = NIGHTLY_TAG.exec(tag);
+    if (!match) {
+      report.fail(
+        `The tag ${tag} does not match Release_vX.Y.Z-nightly.YYYYMMDD.N, so nightly copies ignore it.`,
+        'Retag as Release_v<version>.'
+      );
+    } else if (match[1] !== version) {
+      report.fail(
+        `The tag says ${match[1]} but the version is ${version}.`,
+        'Assets are named from the version and looked up from the tag, so a mismatch hides the build.'
+      );
+    } else {
+      report.pass('The tag matches Release_vX.Y.Z-nightly.YYYYMMDD.N and agrees with the version.');
+    }
+  } else if (!parsed) {
     report.fail(
       `The tag ${tag} does not match Release_vX.Y.Z, so the updater ignores it.`,
       'Retag as Release_v<version>. A prerelease suffix is excluded on purpose.'
@@ -238,8 +262,18 @@ async function verify(options) {
     report.pass('The tag matches Release_vX.Y.Z and agrees with the version.');
   }
 
-  // 3. Prerelease flag.
-  if (release.prerelease === true) {
+  // 3. Prerelease flag: set on a nightly, which stable copies must not see,
+  //    and on nothing else.
+  if (nightly) {
+    if (release.prerelease === true) {
+      report.pass('The nightly is marked as a pre-release, so only nightly copies will offer it.');
+    } else {
+      report.fail(
+        'The nightly is not marked as a pre-release, so nightly copies ignore it.',
+        'Tick "Set as a pre-release": stable copies would otherwise list it on GitHub as the latest release.'
+      );
+    }
+  } else if (release.prerelease === true) {
     report.fail(
       'The release is marked as a pre-release, so no installed copy will offer it.',
       'Untick "Set as a pre-release" if this was meant to be a stable release.'
@@ -321,9 +355,9 @@ async function verify(options) {
 
   // 6. The end-to-end question: would an older installed copy actually be
   //    offered this, once every filter above has been applied?
-  const offered = highestOffer(releases, version);
+  const offered = nightly ? highestNightlyOffer(releases, version) : highestOffer(releases, version);
   if (offered === tag) {
-    report.pass(`An older installed copy would be offered ${version}.`);
+    report.pass(`An older ${nightly ? 'nightly' : 'installed'} copy would be offered ${version}.`);
   } else if (offered === null) {
     report.fail(
       'No release in the list passes every check, so nobody would be offered an update.',
@@ -360,15 +394,9 @@ function highestOffer(releases, version) {
       continue;
     }
 
-    const candidate = match.slice(1, 4).join('.');
-    const names = assetNames(release);
     // Offered to every installed copy, whichever build it is, only when every
     // build is there to be found.
-    const hasEveryBuild =
-      Object.values(RELEASE_ASSETS).every((spec) => names.has(spec.basename(candidate))) &&
-      names.has(CHECKSUM_BASENAME);
-
-    if (!hasEveryBuild) {
+    if (!hasEveryBuild(release, match.slice(1, 4).join('.'))) {
       continue;
     }
 
@@ -387,6 +415,49 @@ function highestOffer(releases, version) {
 
 function compare(a, b) {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+/** Every build and the checksums, under the names `version` gives them. */
+function hasEveryBuild(release, version) {
+  const names = assetNames(release);
+  return (
+    Object.values(RELEASE_ASSETS).every((spec) => names.has(spec.basename(version))) && names.has(CHECKSUM_BASENAME)
+  );
+}
+
+/**
+ * highestOffer for a nightly copy: the newest published nightly prerelease
+ * with every build, by version, then date, then run. Null unless it is at
+ * least `version`.
+ */
+function highestNightlyOffer(releases, version) {
+  const rank = (text) => NIGHTLY_VERSION.exec(text)?.slice(1, 6).map(Number) ?? null;
+  const above = (a, b) => {
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return a[i] > b[i];
+    }
+    return false;
+  };
+
+  let best = null;
+  let bestRank = null;
+  for (const release of releases) {
+    if (release?.draft === true || release?.prerelease !== true) {
+      continue;
+    }
+    const match = NIGHTLY_TAG.exec(String(release?.tag_name ?? ''));
+    if (!match || !hasEveryBuild(release, match[1])) {
+      continue;
+    }
+    const candidate = rank(match[1]);
+    if (!bestRank || above(candidate, bestRank)) {
+      best = release.tag_name;
+      bestRank = candidate;
+    }
+  }
+
+  const floor = rank(version);
+  return bestRank && floor && !above(floor, bestRank) ? best : null;
 }
 
 async function main() {
@@ -427,4 +498,13 @@ if (require.main === module) {
   void main();
 }
 
-module.exports = { parseArgs, parseChecksumManifest, highestOffer, authHeaders, verify, RELEASE_TAG };
+module.exports = {
+  parseArgs,
+  parseChecksumManifest,
+  highestOffer,
+  highestNightlyOffer,
+  authHeaders,
+  verify,
+  RELEASE_TAG,
+  NIGHTLY_TAG
+};
