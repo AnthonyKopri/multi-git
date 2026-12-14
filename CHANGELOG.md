@@ -12,6 +12,20 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Added
+
+- **Nightly builds.** Each day the `nightly` branch changes, it is built and
+  published as a prerelease, versioned like `6.0.2-nightly.20261215.41`, with
+  every download a release has. A nightly copy updates to newer nightlies, from
+  the app and from `multi-git update`. Stable copies are never offered one.
+  Nightlies carry a starry version of the icon. See BUILDING.md.
+
+### Fixed
+
+- **The Windows executable's numeric file version** now reads the version
+  itself (for example 6.0.2.0) for a version with a suffix. The suffix used to
+  be read as part of the number, so `6.0.2-beta.1` became 6.0.0.1.
+
 ## [6.0.1] - 2026-12-14
 
 ### Changed

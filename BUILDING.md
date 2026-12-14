@@ -227,6 +227,38 @@ kept releasable at all times: nothing lands on it that is not ready to ship.
 
 Pull requests from contributors still target `main`.
 
+### Nightly builds
+
+Each time the daily pass changes `nightly`, it also publishes a build of it:
+
+```bash
+gh workflow run release.yml --ref nightly -f channel=nightly
+```
+
+This is the same Release workflow, with the same builds, checks and thirteen
+files, published as a GitHub prerelease. It differs from a release in three
+ways. `scripts/nightly.cjs` makes the differences on each build runner, and
+nothing of them is committed.
+
+- **The version** is the next release's, plus the day and the run number:
+  `6.0.2-nightly.20261215.41`. That is the next patch while `package.json` names
+  a version that has been released, and the prepared version once one is
+  prepared. The tag is `Release_v6.0.2-nightly.20261215.41`.
+- **The icon** has stars in its circle, so a nightly copy can be told apart
+  from a stable one. The icons are in `docs/images/nightly/`, made from the
+  regular logo by `npx electron scripts/make-nightly-icons.cjs`. Run that again
+  after changing the logo.
+- **Updates.** A copy whose version is a nightly's looks only at nightly
+  prereleases, and offers the newest one. Stable copies never see nightlies.
+  A nightly copy is not moved to a stable release either. The nightly after a
+  release already carries it, so following the nightlies includes every
+  release. `multi-git update` in the terminal edition follows the same channel.
+
+To try the nightlies, install one over a stable copy. To go back, install a
+stable release over it. The two editions share their settings, as an installed
+copy and the portable app already do. Only the seven newest nightlies are kept.
+Each run deletes older ones, and their tags, once its own build is published.
+
 ### What each build checks
 
 The Windows build confirms the installer and the portable executable both

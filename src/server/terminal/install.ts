@@ -23,7 +23,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { fromAppRoot } from '../app-root';
-import { compareVersions, parseVersion } from '../../main/update/release-feed';
+import { compareBuildVersions, parseVersion } from '../../main/update/release-feed';
 import type { TerminalInstallationStatus } from '../../shared/terminal-types';
 import { payloadInUse } from './sessions';
 
@@ -392,7 +392,7 @@ export function terminalStatus(env = defaultEnvironment()): TerminalInstallation
   const setupChoice: TerminalInstallationStatus['setupChoice'] =
     choice === 'enabled' || choice === 'skipped' ? choice : null;
   const canUpgrade =
-    bundled !== null && (installed === null || compareVersions(parseVersion(bundled)!, parseVersion(installed)!) > 0);
+    bundled !== null && (installed === null || compareBuildVersions(bundled, installed) > 0);
 
   const base = {
     bundledVersion: bundled,
@@ -521,7 +521,7 @@ export function activatePayload(source: string, env = defaultEnvironment()): Ter
   const root = env.root;
 
   const existing = installedVersion(root);
-  if (existing && compareVersions(parseVersion(existing)!, parseVersion(manifest.version)!) > 0) {
+  if (existing && compareBuildVersions(existing, manifest.version) > 0) {
     throw new Error(`Terminal edition ${existing} is installed, which is newer than ${manifest.version}. It was left as it is.`);
   }
   if (fs.existsSync(root) && fs.readdirSync(root).length > 0 && !ownership(root)) {

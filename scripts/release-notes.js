@@ -225,6 +225,9 @@ function releaseNotes({ version, branch, tag, source = '', intro = '', verificat
   const repoUrl = repoUrlFromLinks(source);
   const sections = changelogSections(source, version);
   const blocks = [];
+  // A nightly never gets a heading of its own: its entries stay under
+  // Unreleased until the release it leads up to is prepared.
+  const anchor = /-nightly\./.test(version) ? 'unreleased' : versionAnchor(source, version);
 
   if (intro.trim() !== '') {
     blocks.push(intro.trim());
@@ -239,7 +242,7 @@ function releaseNotes({ version, branch, tag, source = '', intro = '', verificat
     blocks.push(
       `## What changed\n\nSee ${
         repoUrl
-          ? `[the ${version} entry in the changelog](${repoUrl}/blob/${branch}/CHANGELOG.md#${versionAnchor(source, version)})`
+          ? `[the ${version} entry in the changelog](${repoUrl}/blob/${branch}/CHANGELOG.md#${anchor})`
           : 'CHANGELOG.md'
       }.`
     );
@@ -257,7 +260,7 @@ function releaseNotes({ version, branch, tag, source = '', intro = '', verificat
     const previous = previousVersion(source, version);
     const previousTag = previous === null ? null : tagForVersion(source, previous);
     const links = [
-      `[Full changelog](${repoUrl}/blob/${branch}/CHANGELOG.md#${versionAnchor(source, version)})`
+      `[Full changelog](${repoUrl}/blob/${branch}/CHANGELOG.md#${anchor})`
     ];
 
     if (previousTag && tag) {
