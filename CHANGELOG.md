@@ -12,6 +12,50 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Changed
+
+- **The desktop edition runs on Electron 45.6.1**, up from 45.3.0. It brings
+  Chromium 156.0.8078.129 and Node.js 24.23.0, with the upstream security fixes
+  Electron backported to ANGLE, Chromium, Dawn, FFmpeg, PDFium, Skia and V8
+  along the way, and stays on the Electron 45 line the app already uses.
+  Vitest (5.1.0 to 5.1.2) and resedit (3.1.0 to 3.1.1), which build and test
+  the app, moved up with it.
+
+### Security
+
+- **The terminal edition now unpacks its updates with tar 8.** `multi-git
+  update` downloads the new terminal package from this project's GitHub
+  release, checks it against the release's published SHA-256 sums, and then
+  unpacks it with tar, which shipped inside the app at 7.5.22. More than twenty
+  advisories now cover tar 7, among them symbolic links and PAX headers that
+  reach outside the extraction folder
+  ([GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4),
+  [GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m)) and
+  small archives that exhaust memory
+  ([GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp)),
+  and they are fixed only in tar 8. Multi-Git already accepted only an archive
+  whose checksum matched the release, and refused links, absolute paths and `..`
+  itself, so this was defence in depth rather than an open hole. tar 8.1.4 now
+  ships instead.
+- **The build and test tools no longer carry vulnerable cross-spawn, minimatch
+  or ws.** cross-spawn 7.0.6 under electron-builder could pass injected
+  arguments to a Windows command
+  ([GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh),
+  [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)) and
+  is now 7.1.2. The minimatch that electron-builder is held to moved from
+  11.0.3 to 11.0.10
+  ([GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw),
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)),
+  and the ws that the test DOM uses moved from 8.21.2 to 8.23.1
+  ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
+  None of these ship inside Multi-Git. Two build-time copies stay where they
+  are, because no compatible release fixes them: electron-builder and node-gyp
+  declare tar 7 and keep their own 7.5.24, the newest 7.x, to unpack Electron
+  and Node.js downloads that they check against published checksums, and
+  electron-builder's glob 7 never receives the `ignore` option that
+  [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+  concerns.
+
 ## [6.0.0] - 2026-11-19
 
 ### Highlights
