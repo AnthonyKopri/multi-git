@@ -125,15 +125,18 @@ describe('the nightly icons in this repository', () => {
     }
   });
 
-  it('keep the regular logo, with stars added behind the arrows', () => {
+  it('keep the regular logo, with a crescent shadow and stars added behind the arrows', () => {
     const regular = fs.readFileSync(path.join(images, 'multi-git_icon.svg'), 'utf8').replace(/\r\n/g, '\n');
     const starry = fs.readFileSync(path.join(nightlyImages, 'multi-git_icon.svg'), 'utf8').replace(/\r\n/g, '\n');
     const paths = (svg: string) => [...svg.matchAll(/<path fill="#6A69EB"[^>]*\/>/g)].map((match) => match[0]);
 
     expect(paths(starry)).toEqual(paths(regular));
     expect(paths(regular)).toHaveLength(2);
-    // The circle first, then the stars, then the arrows on top of them.
-    expect(starry.indexOf('<circle cx="1024"')).toBeLessThan(starry.indexOf('fill="#F1F0FF"'));
+    // The circle first, then its shadow, then the stars, then the arrows on
+    // top of them.
+    const shadow = starry.indexOf('<path fill="#292B6A"');
+    expect(starry.indexOf('<circle cx="1024"')).toBeLessThan(shadow);
+    expect(shadow).toBeLessThan(starry.indexOf('fill="#F1F0FF"'));
     expect(starry.lastIndexOf('fill="#F1F0FF"')).toBeLessThan(starry.indexOf('fill="#6A69EB"'));
   });
 
