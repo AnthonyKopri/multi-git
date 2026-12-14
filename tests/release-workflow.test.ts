@@ -131,7 +131,21 @@ describe('the Release workflow', () => {
   });
 
   it('uploads with a replace that the upload script confines to drafts', () => {
-    expect(workflow).toContain('upload-release-assets.js --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --clobber');
+    expect(workflow).toContain(
+      'upload-release-assets.js --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --clobber'
+    );
+  });
+
+  it('tells every script in the publish job the version it built, rather than letting it read package.json', () => {
+    // A nightly's version is stamped on the build runners only, so the publish
+    // job's package.json still names the last release. The first nightly run
+    // failed exactly so: the upload looked for 6.0.1's files.
+    const publish = workflow.slice(workflow.indexOf('\n  publish:\n'));
+    const runs = [...publish.matchAll(/node scripts\/(release-notes|upload-release-assets|verify-release)\.js[^\n]*/g)];
+    expect(runs.length).toBeGreaterThanOrEqual(4);
+    for (const [line] of runs) {
+      expect(line, line).toContain('--version "$VERSION"');
+    }
   });
 });
 

@@ -22,6 +22,7 @@ const OUTPUT_DIR = path.join(ROOT, 'dist');
 
 function parseArgs(argv) {
   const options = {
+    version: null,
     tag: null,
     repo: null,
     dryRun: false,
@@ -42,7 +43,8 @@ function parseArgs(argv) {
       return argv[index];
     };
 
-    if (flag === '--tag') options.tag = nextValue();
+    if (flag === '--version') options.version = nextValue();
+    else if (flag === '--tag') options.tag = nextValue();
     else if (flag === '--repo' || flag === '-R') options.repo = nextValue();
     else if (flag === '--dry-run') options.dryRun = true;
     else if (flag === '--no-changelog') options.changelog = false;
@@ -61,7 +63,8 @@ Uploads every build of a release, and SHA256SUMS.txt, to an existing GitHub
 release. The Release workflow runs this; by hand it is the fallback for
 attaching builds to a release yourself.
 
-  --tag <tag>       release tag (default: Release_v<package version>)
+  --version <v>     version whose builds to upload (default: package.json's)
+  --tag <tag>       release tag (default: Release_v<version>)
   --repo, -R <repo> GitHub repository in OWNER/REPO form
   --dry-run         print the gh command without writing or uploading
   --no-changelog    leave CHANGELOG.md alone
@@ -144,7 +147,9 @@ async function main() {
     return;
   }
 
-  const version = JSON.parse(fs.readFileSync(PACKAGE_JSON, 'utf8')).version;
+  // The Release workflow says which version it built: a nightly's is stamped
+  // into each build runner's checkout, not into this one's package.json.
+  const version = options.version ?? JSON.parse(fs.readFileSync(PACKAGE_JSON, 'utf8')).version;
   const tag = options.tag ?? releaseTag(version);
   const uploadArgs = buildGhUploadArgs({
     tag,
