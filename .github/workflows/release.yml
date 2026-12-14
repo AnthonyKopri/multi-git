@@ -970,7 +970,13 @@ jobs:
       - name: Assemble without releasing
         if: env.MODE == 'dry-run'
         run: |
-          node scripts/upload-release-assets.js --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --dry-run
+          set -o pipefail
+          node scripts/upload-release-assets.js --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --dry-run | tee "$RUNNER_TEMP/upload.txt"
+          # The upload's dry run only reports what a real one would stop on.
+          if grep -q '^Not in dist/' "$RUNNER_TEMP/upload.txt"; then
+            echo "::error::The upload would stop: it looks for files the builds did not make."
+            exit 1
+          fi
           # Fails on a missing build, exactly as the real upload would.
           node -e "require('./scripts/release-assets').writeChecksumManifest({ version: process.argv[1], targetName: 'release' }).then((m) => process.stdout.write(m.contents))" "$VERSION"
           cp "$RUNNER_TEMP/notes.md" dist/RELEASE_NOTES.md
@@ -1009,7 +1015,7 @@ jobs:
         # Writes SHA256SUMS.txt from the files it uploads, then reads the
         # release back and fails on a missing or short asset. --clobber is
         # refused unless the release is a draft, which here it always is.
-        run: node scripts/upload-release-assets.js --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --clobber
+        run: node scripts/upload-release-assets.js --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --clobber
 
       - name: Publish
         if: env.MODE == 'publish'
