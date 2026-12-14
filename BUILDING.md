@@ -211,6 +211,22 @@ If a run fails, fix the cause and re-run its failed jobs. A draft left behind by
 an earlier run is reused: pointed at the new commit, its assets replaced, its
 notes kept.
 
+### The nightly branch and the weekly release
+
+Routine maintenance does not go straight to `main`. A daily pass (security
+fixes, dependency updates, issue fixes) merges into the `nightly` branch, through
+a pull request that has to pass the full CI like any other. Once a week, `nightly`
+is promoted. The version is prepared on it, it is merged into `main` by pull
+request, the Release workflow runs, and `nightly` is cut again from the new
+`main`. Dependabot's routine version updates target `nightly` too.
+
+An important security fix does not wait for the week to end. That means a high
+or critical advisory in something that ships, or a hole in Multi-Git's own code.
+Such a fix is promoted the same day, the same way. Because of that, `nightly` is
+kept releasable at all times: nothing lands on it that is not ready to ship.
+
+Pull requests from contributors still target `main`.
+
 ### What each build checks
 
 The Windows build confirms the installer and the portable executable both

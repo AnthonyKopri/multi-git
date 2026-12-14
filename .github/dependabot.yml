@@ -20,10 +20,17 @@
 #     2025 and 2026 published poisoned patch releases of popular packages that
 #     were caught and pulled within hours to days; a week keeps those out of a
 #     routine bump. Security updates are not held back by it.
+#
+#   * Version updates target nightly, the integration branch that is promoted
+#     to main once a week. Security updates always target main (target-branch
+#     does not apply to them), which is where an urgent fix has to land anyway.
+#     This setting is read from main, so it takes effect once nightly is first
+#     promoted.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    target-branch: nightly
     schedule:
       interval: monthly
     cooldown:
@@ -98,6 +105,7 @@ updates:
   # the version comment beside it together.
   - package-ecosystem: github-actions
     directory: /
+    target-branch: nightly
     schedule:
       interval: monthly
     cooldown:
