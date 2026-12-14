@@ -89,8 +89,10 @@ async function extractArchive(file, destination, select = () => true) {
         }
         return accept(name, entry.size ?? 0);
         } catch (error) {
-          // A filter is called from an event handler; throwing there is an
-          // uncaught exception, not a rejection of tar.x's promise.
+          // tar 7 called the filter from an event handler, where a throw was
+          // an uncaught exception. tar 8 rejects instead, but keeping the
+          // first error and refusing every later entry stops extraction at
+          // the first bad entry either way.
           invalid = error;
           return false;
         }

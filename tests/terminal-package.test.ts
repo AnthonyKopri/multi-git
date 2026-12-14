@@ -13,7 +13,7 @@ const { extractArchive, safeEntry, writeZip } = require('../scripts/terminal-pac
 afterEach(cleanupRepos);
 
 function archive(entries: { path: string; type: 'File' | 'SymbolicLink'; text: string }[]): string {
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   for (const entry of entries) {
     const data = Buffer.from(entry.type === 'File' ? entry.text : '');
     const header = new Header({ path: entry.path, type: entry.type, size: data.length, mode: 0o755,
