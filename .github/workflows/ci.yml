@@ -11,7 +11,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # nightly is the integration branch that the daily maintenance pass merges
+    # into and that is promoted to main once a week; see BUILDING.md.
+    branches: [main, nightly]
   pull_request:
   workflow_dispatch:
 
