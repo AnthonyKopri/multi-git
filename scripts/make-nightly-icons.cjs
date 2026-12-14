@@ -1,14 +1,15 @@
 'use strict';
 
-// Draws the nightly build's icons from the regular one: the same logo, with
-// stars in the night of its circle. Run it after changing the logo:
+// Draws the nightly build's icons from the regular one: the same logo, its
+// circle turned into a moon with a crescent of shadow, in a sky of stars. Run
+// it after changing the logo:
 //
 //   npx electron scripts/make-nightly-icons.cjs
 //
 // It writes docs/images/nightly/, which scripts/nightly.cjs copies over the
 // regular icons when a nightly is built. The arrows and the circle come from
-// docs/images/multi-git_icon.svg unchanged; only stars are added, behind the
-// arrows, so the nightly reads as the same app.
+// docs/images/multi-git_icon.svg unchanged; the shadow and the stars are added
+// behind the arrows, so the nightly reads as the same app.
 //
 // Electron does the drawing because it is already a dependency and draws SVG
 // the way Chromium does. Fills are solid colours, with no gradients, filters or
@@ -63,14 +64,38 @@ const DETAILED = [
 /** The sky for 16-48 px: fewer, larger stars, which survive the shrinking. */
 const SMALL = [sparkle(1500, 500, 170, BRIGHT), sparkle(560, 1330, 125, MID)];
 
+/** The circle's own purple, #3B3E8D, darkened. */
+const SHADOW = '#292B6A';
+
+/**
+ * The moon's shadow: the part of the circle that a copy of it, moved `depth`
+ * towards the top right, does not cover. A crescent, thickest at the bottom
+ * left, whose horns taper to the rim at the top left and the bottom right.
+ */
+function crescent(cx, cy, r, depth, fill) {
+  const lit = [Math.SQRT1_2, -Math.SQRT1_2]; // towards the light, top right
+  const along = [Math.SQRT1_2, Math.SQRT1_2]; // the horns' axis, top left to bottom right
+  const half = Math.sqrt(r * r - (depth / 2) ** 2);
+  const mid = [cx + (lit[0] * depth) / 2, cy + (lit[1] * depth) / 2];
+  const point = (sign) =>
+    [mid[0] + sign * along[0] * half, mid[1] + sign * along[1] * half].map((n) => Math.round(n)).join(' ');
+  // The rim the long way round, by the bottom left, then back along the edge
+  // of the lit circle.
+  return `<path fill="${fill}" d="M ${point(-1)} A ${r} ${r} 0 1 0 ${point(1)} A ${r} ${r} 0 0 1 ${point(-1)} Z"/>`;
+}
+
 function nightlySvg(source, stars) {
-  // Right after the circle, so the arrows are drawn over the stars.
+  // Right after the circle, so the arrows are drawn over the shadow and the
+  // stars, and the stars over the shadow.
   const circle = /<circle\b[^>]*\/>/.exec(source);
-  if (!circle) {
-    throw new Error(`${SOURCE} has no <circle/> to put the stars on.`);
+  const attribute = (name) => Number(new RegExp(`\\b${name}="([\\d.]+)"`).exec(circle?.[0] ?? '')?.[1]);
+  if (!circle || ![attribute('cx'), attribute('cy'), attribute('r')].every(Number.isFinite)) {
+    throw new Error(`${SOURCE} has no <circle cx cy r/> to make into a moon.`);
   }
+  const r = attribute('r');
+  const shadow = crescent(attribute('cx'), attribute('cy'), r, Math.round(r * 0.36), SHADOW);
   const at = circle.index + circle[0].length;
-  return `${source.slice(0, at)}\n  ${stars.join('\n  ')}${source.slice(at)}`;
+  return `${source.slice(0, at)}\n  ${[shadow, ...stars].join('\n  ')}${source.slice(at)}`;
 }
 
 /** An .ico whose entries are PNGs, as Windows has read since Vista. */
