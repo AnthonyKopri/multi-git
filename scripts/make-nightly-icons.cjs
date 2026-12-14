@@ -45,7 +45,7 @@ const DETAILED = [
   sparkle(1500, 470, 100, BRIGHT),
   sparkle(560, 1180, 70, MID),
   sparkle(1420, 1470, 58, MID),
-  dot(590, 400, 18, BRIGHT),
+  dot(700, 390, 18, BRIGHT),
   dot(890, 300, 11, MID),
   dot(1170, 320, 15, MID),
   dot(430, 760, 13, DIM),
@@ -67,8 +67,8 @@ const SMALL = [sparkle(1500, 500, 170, BRIGHT), sparkle(560, 1330, 125, MID)];
 /** The circle's own purple, #3B3E8D, darkened. */
 const SHADOW = '#292B6A';
 
-/** Towards the light: the top left, so the shadow falls to the bottom right. */
-const LIGHT = [-Math.SQRT1_2, -Math.SQRT1_2];
+/** Towards the light: the bottom right, so the shadow is on the top left. */
+const LIGHT = [Math.SQRT1_2, Math.SQRT1_2];
 
 /** How far the lit disc is moved off the moon, as a share of its radius. */
 const SHADOW_DEPTH = 0.36;
@@ -105,26 +105,16 @@ function nightlySvg(source, stars) {
   // Right after the circle, so the arrows are drawn over the shadow and the
   // stars, and the stars over the shadow.
   const circle = /<circle\b[^>]*\/>/.exec(source);
-  const close = source.lastIndexOf('</svg>');
   const attribute = (name) => Number(new RegExp(`\\b${name}="([\\d.]+)"`).exec(circle?.[0] ?? '')?.[1]);
-  if (!circle || close < 0 || ![attribute('cx'), attribute('cy'), attribute('r')].every(Number.isFinite)) {
+  if (!circle || ![attribute('cx'), attribute('cy'), attribute('r')].every(Number.isFinite)) {
     throw new Error(`${SOURCE} has no <circle cx cy r/> to make into a moon.`);
   }
   const r = attribute('r');
-  const depth = Math.round(r * SHADOW_DEPTH);
-  const shadow = crescent(attribute('cx'), attribute('cy'), r, depth, SHADOW);
-
-  // The arrows are centred on the circle. Moved by half the shadow's depth
-  // towards the light, they are centred on its lit part, where the eye puts
-  // the middle of a moon.
-  const shift = [LIGHT[0], LIGHT[1]].map((n) => round((n * depth) / 2)).join(' ');
+  const shadow = crescent(attribute('cx'), attribute('cy'), r, Math.round(r * SHADOW_DEPTH), SHADOW);
+  // The arrows stay exactly where the regular logo has them, in the centre of
+  // the icon.
   const at = circle.index + circle[0].length;
-  // The arrows go in as they are, byte for byte.
-  const arrows = source.slice(at, close).trim();
-  return (
-    `${source.slice(0, at)}\n  ${[shadow, ...stars].join('\n  ')}\n` +
-    `  <g transform="translate(${shift})">\n  ${arrows}\n  </g>\n${source.slice(close)}`
-  );
+  return `${source.slice(0, at)}\n  ${[shadow, ...stars].join('\n  ')}${source.slice(at)}`;
 }
 
 /** An .ico whose entries are PNGs, as Windows has read since Vista. */

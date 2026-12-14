@@ -137,9 +137,9 @@ describe('the nightly icons in this repository', () => {
     const shadow = starry.indexOf('<path fill="#292B6A"');
     expect(starry.indexOf('<circle cx="1024"')).toBeLessThan(shadow);
     expect(shadow).toBeLessThan(starry.indexOf('fill="#F1F0FF"'));
-    // The light is at the top left, and the arrows are moved towards it, onto
-    // the middle of the moon's lit part.
-    expect(starry).toMatch(/<g transform="translate\(-(\d+(?:\.\d+)?) -\1\)">\s*<path fill="#6A69EB"/);
+    // The arrows stay in the centre of the icon, exactly where the regular
+    // logo has them.
+    expect(starry).not.toMatch(/transform|<g\b/);
     expect(starry.lastIndexOf('fill="#F1F0FF"')).toBeLessThan(starry.indexOf('fill="#6A69EB"'));
   });
 
