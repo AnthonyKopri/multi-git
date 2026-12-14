@@ -134,3 +134,44 @@ describe('the Release workflow', () => {
     expect(workflow).toContain('upload-release-assets.js --tag "$TAG" --repo "$GITHUB_REPOSITORY" --no-changelog --clobber');
   });
 });
+
+describe('nightly builds', () => {
+  /** Each job's text, by its id, for the jobs at two spaces under `jobs:`. */
+  function jobs(): Map<string, string> {
+    const body = workflow.slice(workflow.indexOf('\njobs:\n'));
+    const found = new Map<string, string>();
+    const starts = [...body.matchAll(/^ {2}([\w-]+):$/gm)];
+    starts.forEach((match, index) => {
+      found.set(match[1]!, body.slice(match.index, starts[index + 1]?.index ?? body.length));
+    });
+    return found;
+  }
+
+  it('stamp every job that builds, right after installing and before compiling', () => {
+    const builders = [...jobs()].filter(([, text]) => text.includes('run: npm ci'));
+    expect(builders.map(([id]) => id).sort()).toEqual(['linux', 'macos', 'terminal', 'windows']);
+
+    for (const [id, text] of builders) {
+      const install = text.indexOf('run: npm ci');
+      const stamp = text.indexOf('run: node scripts/nightly.cjs stamp "$VERSION"');
+      const compile = text.indexOf('run: npm run compile');
+      expect(stamp, `${id} has no nightly stamp`).toBeGreaterThan(install);
+      expect(compile, `${id} compiles before stamping`).toBeGreaterThan(stamp);
+      expect(text, id).toContain("if: needs.plan.outputs.channel == 'nightly'");
+    }
+  });
+
+  it('are published only from the nightly branch, and stable releases only from main', () => {
+    expect(workflow).toContain('[ "$CHANNEL" = stable ] && [ "$GITHUB_REF" != refs/heads/main ]');
+    expect(workflow).toContain('[ "$CHANNEL" = nightly ] && [ "$GITHUB_REF" != refs/heads/nightly ]');
+    expect(workflow).toContain('options: [stable, nightly]');
+  });
+
+  it('are checked as a nightly copy would see them, then pruned to the newest seven', () => {
+    const publish = jobs().get('publish')!;
+    expect(publish).toContain("if: env.MODE == 'publish' && (env.PRERELEASE == 'false' || env.CHANNEL == 'nightly')");
+    expect(publish).toContain('tail -n +8 "$RUNNER_TEMP/nightlies.txt"');
+    // Only nightly tags are ever deleted.
+    expect(publish).toContain("grep -E '^Release_v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}\\.[0-9]+$'");
+  });
+});

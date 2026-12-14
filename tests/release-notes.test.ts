@@ -269,6 +269,18 @@ describe('releaseNotes', () => {
     expect(body).toContain('/blob/main/CHANGELOG.md#210---');
   });
 
+  it('quotes the Unreleased entries for a nightly, and links to them', () => {
+    const version = '2.0.1-nightly.20261215.41';
+    const body = notes.releaseNotes({ version, branch: 'nightly', tag: `Release_v${version}`, source: CHANGELOG });
+    expect(body).toContain('- **A thing stopped being broken.**');
+    expect(body).toContain(`\`Multi-Git-Client-Setup-${version}.exe\``);
+    // A nightly never gets a heading of its own, so the link is to Unreleased.
+    expect(body).toContain('[Full changelog](https://github.com/owner/repo/blob/nightly/CHANGELOG.md#unreleased)');
+    expect(body).toContain(
+      `[All changes since 2.0.0](https://github.com/owner/repo/compare/Release_v2.0.0...Release_v${version})`
+    );
+  });
+
   it('leaves out the parts nobody wrote, rather than inventing them', () => {
     // An opening line and an account of what was verified are judgement, and a
     // bland placeholder would be worse than their absence.
