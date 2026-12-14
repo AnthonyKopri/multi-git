@@ -45,7 +45,7 @@ const DETAILED = [
   sparkle(1500, 470, 100, BRIGHT),
   sparkle(560, 1180, 70, MID),
   sparkle(1420, 1470, 58, MID),
-  dot(700, 390, 18, BRIGHT),
+  dot(590, 400, 18, BRIGHT),
   dot(890, 300, 11, MID),
   dot(1170, 320, 15, MID),
   dot(430, 760, 13, DIM),
@@ -67,35 +67,64 @@ const SMALL = [sparkle(1500, 500, 170, BRIGHT), sparkle(560, 1330, 125, MID)];
 /** The circle's own purple, #3B3E8D, darkened. */
 const SHADOW = '#292B6A';
 
+/** Towards the light: the top left, so the shadow falls to the bottom right. */
+const LIGHT = [-Math.SQRT1_2, -Math.SQRT1_2];
+
+/** How far the lit disc is moved off the moon, as a share of its radius. */
+const SHADOW_DEPTH = 0.36;
+
+const round = (n) => Math.round(n * 10) / 10;
+
 /**
  * The moon's shadow: the part of the circle that a copy of it, moved `depth`
- * towards the top right, does not cover. A crescent, thickest at the bottom
- * left, whose horns taper to the rim at the top left and the bottom right.
+ * towards the light, does not cover. A crescent, thickest on the side away
+ * from the light, whose horns taper to the rim across that line.
  */
 function crescent(cx, cy, r, depth, fill) {
-  const lit = [Math.SQRT1_2, -Math.SQRT1_2]; // towards the light, top right
-  const along = [Math.SQRT1_2, Math.SQRT1_2]; // the horns' axis, top left to bottom right
+  const along = [-LIGHT[1], LIGHT[0]]; // the horns' axis, across the light
   const half = Math.sqrt(r * r - (depth / 2) ** 2);
-  const mid = [cx + (lit[0] * depth) / 2, cy + (lit[1] * depth) / 2];
-  const point = (sign) =>
-    [mid[0] + sign * along[0] * half, mid[1] + sign * along[1] * half].map((n) => Math.round(n)).join(' ');
-  // The rim the long way round, by the bottom left, then back along the edge
-  // of the lit circle.
-  return `<path fill="${fill}" d="M ${point(-1)} A ${r} ${r} 0 1 0 ${point(1)} A ${r} ${r} 0 0 1 ${point(-1)} Z"/>`;
+  const mid = [cx + (LIGHT[0] * depth) / 2, cy + (LIGHT[1] * depth) / 2];
+  const horn = (sign) => [mid[0] + sign * along[0] * half, mid[1] + sign * along[1] * half];
+  const [start, end] = [horn(-1), horn(1)];
+
+  // SVG's sweep flag: 1 when the arc turns the way the angle grows in its
+  // y-down coordinates, which is when start, via, end make a positive turn.
+  const sweep = (from, via, to) =>
+    (via[0] - from[0]) * (to[1] - via[1]) - (via[1] - from[1]) * (to[0] - via[0]) > 0 ? 1 : 0;
+  const dark = (x, y) => [x - LIGHT[0] * r, y - LIGHT[1] * r];
+  const rim = sweep(start, dark(cx, cy), end);
+  const edge = sweep(end, dark(cx + LIGHT[0] * depth, cy + LIGHT[1] * depth), start);
+  const at = (point) => point.map(round).join(' ');
+
+  // The rim the long way round, by the dark side, then back along the edge of
+  // the lit disc.
+  return `<path fill="${fill}" d="M ${at(start)} A ${r} ${r} 0 1 ${rim} ${at(end)} A ${r} ${r} 0 0 ${edge} ${at(start)} Z"/>`;
 }
 
 function nightlySvg(source, stars) {
   // Right after the circle, so the arrows are drawn over the shadow and the
   // stars, and the stars over the shadow.
   const circle = /<circle\b[^>]*\/>/.exec(source);
+  const close = source.lastIndexOf('</svg>');
   const attribute = (name) => Number(new RegExp(`\\b${name}="([\\d.]+)"`).exec(circle?.[0] ?? '')?.[1]);
-  if (!circle || ![attribute('cx'), attribute('cy'), attribute('r')].every(Number.isFinite)) {
+  if (!circle || close < 0 || ![attribute('cx'), attribute('cy'), attribute('r')].every(Number.isFinite)) {
     throw new Error(`${SOURCE} has no <circle cx cy r/> to make into a moon.`);
   }
   const r = attribute('r');
-  const shadow = crescent(attribute('cx'), attribute('cy'), r, Math.round(r * 0.36), SHADOW);
+  const depth = Math.round(r * SHADOW_DEPTH);
+  const shadow = crescent(attribute('cx'), attribute('cy'), r, depth, SHADOW);
+
+  // The arrows are centred on the circle. Moved by half the shadow's depth
+  // towards the light, they are centred on its lit part, where the eye puts
+  // the middle of a moon.
+  const shift = [LIGHT[0], LIGHT[1]].map((n) => round((n * depth) / 2)).join(' ');
   const at = circle.index + circle[0].length;
-  return `${source.slice(0, at)}\n  ${[shadow, ...stars].join('\n  ')}${source.slice(at)}`;
+  // The arrows go in as they are, byte for byte.
+  const arrows = source.slice(at, close).trim();
+  return (
+    `${source.slice(0, at)}\n  ${[shadow, ...stars].join('\n  ')}\n` +
+    `  <g transform="translate(${shift})">\n  ${arrows}\n  </g>\n${source.slice(close)}`
+  );
 }
 
 /** An .ico whose entries are PNGs, as Windows has read since Vista. */
