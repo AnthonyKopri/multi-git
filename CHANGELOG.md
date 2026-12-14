@@ -22,6 +22,10 @@ or Security. Remove empty headings when preparing a release.
 
 ### Fixed
 
+- **Uploading a nightly build.** The upload is now told which version the
+  workflow built. It used to read package.json, which on the publishing runner
+  still names the last release, and stopped. A dry run now fails where the
+  upload would stop.
 - **The Windows executable's numeric file version** now reads the version
   itself (for example 6.0.2.0) for a version with a suffix. The suffix used to
   be read as part of the number, so `6.0.2-beta.1` became 6.0.0.1.

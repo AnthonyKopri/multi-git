@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 interface UploadOptions {
+  version: string | null;
   tag: string | null;
   repo: string | null;
   dryRun: boolean;
@@ -54,6 +55,8 @@ const TERMINAL_PACKAGES = [
 describe('release upload command', () => {
   it('lets gh infer the current release tag and repository', () => {
     expect(uploadScript.parseArgs([])).toEqual({
+      // package.json's, unless the Release workflow says which it built.
+      version: null,
       tag: null,
       repo: null,
       dryRun: false,
@@ -79,6 +82,13 @@ describe('release upload command', () => {
       repo: 'AnthonyKopri/multi-git',
       dryRun: true
     });
+  });
+
+  it('can be told which version to upload, for a nightly the checkout does not name', () => {
+    expect(uploadScript.parseArgs(['--version', '6.0.2-nightly.20261214.110']).version).toBe(
+      '6.0.2-nightly.20261214.110'
+    );
+    expect(() => uploadScript.parseArgs(['--version'])).toThrow('requires a value');
   });
 
   it('can be told to leave the changelog alone', () => {
