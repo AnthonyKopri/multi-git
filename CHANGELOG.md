@@ -30,6 +30,17 @@ or Security. Remove empty headings when preparing a release.
   itself (for example 6.0.2.0) for a version with a suffix. The suffix used to
   be read as part of the number, so `6.0.2-beta.1` became 6.0.0.1.
 
+### Security
+
+- **The terminal edition now unpacks its updates with tar 8.1.5**, up from
+  8.1.4. In tar 8.0.0 to 8.1.4, a gzip archive whose source fails partway
+  could end the whole process with an error the caller cannot catch
+  ([GHSA-qxp6-2fh7-hvwj](https://github.com/isaacs/node-tar/security/advisories/GHSA-qxp6-2fh7-hvwj),
+  rated high). The advisory is about archives unpacked straight from a network
+  stream. `multi-git update` downloads the whole file and checks it against the
+  release's SHA-256 sums before unpacking it, so this is a precaution rather
+  than a hole that was open.
+
 ## [6.0.1] - 2026-12-14
 
 ### Changed
