@@ -41,6 +41,14 @@ describe('terminal package extraction', () => {
     await expect(extractArchive(archive([{ path: 'link', type: 'SymbolicLink', text: '../outside' }]), createTempDir('terminal-link-'))).rejects.toThrow('Links');
     await expect(extractArchive(archive([{ path: 'file', type: 'File', text: 'one' }, { path: 'FILE', type: 'File', text: 'two' }]), createTempDir('terminal-duplicate-'))).rejects.toThrow('Duplicate');
   });
+  it('rejects an archive that is cut short instead of ending the process', async () => {
+    const whole = fs.readFileSync(archive([{ path: 'file', type: 'File', text: 'payload '.repeat(50_000) }]));
+    for (const missing of [20, Math.floor(whole.length / 2)]) {
+      const file = path.join(createTempDir('terminal-truncated-'), 'payload.tar.gz');
+      fs.writeFileSync(file, whole.subarray(0, whole.length - missing));
+      await expect(extractArchive(file, createTempDir('terminal-truncated-output-'))).rejects.toThrow('unexpected end of file');
+    }
+  });
   it('round-trips ZIP Unicode paths and refuses nonempty extraction destinations', async () => {
     const source = createTempDir('terminal-zip-');
     fs.writeFileSync(path.join(source, 'Türkçe 文件.txt'), 'payload');
