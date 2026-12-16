@@ -12,6 +12,27 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Changed
+
+- **The desktop edition runs on Electron 45.6.2**, up from 45.6.1. It fixes
+  console programs on Windows ignoring Ctrl+C when the app that started them
+  was itself launched detached, and scripts loading slowly from the V8 code
+  cache.
+- **The MCP server uses version 2.5.0 of the MCP library**, up from 2.4.0. The
+  library can now record OpenTelemetry traces and brings the
+  `@opentelemetry/api` package with it. Recording is off unless an app turns it
+  on, and Multi-Git does not, so nothing is collected or sent. The libraries
+  beneath the local server and the terminal interface (among them router 2.3.0
+  and qs 6.17.1) moved to their current compatible versions too.
+
+### Security
+
+- **The build tools no longer carry a vulnerable semver.** A very long, crafted
+  version range could keep semver 7.7.4 busy for seconds
+  ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6),
+  rated medium). electron-builder asks for exactly that version, so it is now
+  held to 7.8.6. semver does not ship inside Multi-Git.
+
 ## [6.0.2] - 2026-12-15
 
 ### Added
