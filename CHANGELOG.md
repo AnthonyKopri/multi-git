@@ -14,7 +14,7 @@ or Security. Remove empty headings when preparing a release.
 
 ### Changed
 
-- **The desktop edition runs on Electron 45.6.2**, up from 45.6.1. It fixes
+- **The desktop edition runs on Electron 45.7.0**, up from 45.6.1. It fixes
   console programs on Windows ignoring Ctrl+C when the app that started them
   was itself launched detached, and scripts loading slowly from the V8 code
   cache.
@@ -23,10 +23,18 @@ or Security. Remove empty headings when preparing a release.
   `@opentelemetry/api` package with it. Recording is off unless an app turns it
   on, and Multi-Git does not, so nothing is collected or sent. The libraries
   beneath the local server and the terminal interface (among them router 2.3.0
-  and qs 6.17.1) moved to their current compatible versions too.
+  and qs 6.17.2) moved to their current compatible versions too.
 
 ### Security
 
+- **Electron 45.7.0 carries Chromium security fixes, two of them for bugs
+  rated critical.** They are buffer overflows in the graphics layer
+  (CVE-2026-147933) and in barcode detection (CVE-2026-147970), both listed in
+  [Chrome's release notes of 8 December](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop_01009249016.html).
+- **Archives are read with tar 8.1.6**, up from 8.1.5. An archive header with
+  an unusual checksum could make tar list files that other programs do not see
+  ([GHSA-2h56-6pjq-xv8m](https://github.com/isaacs/node-tar/security/advisories/GHSA-2h56-6pjq-xv8m),
+  rated low).
 - **The build tools no longer carry a vulnerable semver.** A very long, crafted
   version range could keep semver 7.7.4 busy for seconds
   ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6),
