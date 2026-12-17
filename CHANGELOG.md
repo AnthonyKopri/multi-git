@@ -12,6 +12,8 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+## [6.0.3] - 2026-12-17
+
 ### Changed
 
 - **The desktop edition runs on Electron 45.7.0**, up from 45.6.1. It fixes
@@ -1496,7 +1498,8 @@ name says, without waiting for you to press Fetch.
 
 - Initial release.
 
-[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.2...HEAD
+[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.3...HEAD
+[6.0.3]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.2...Release_v6.0.3
 [6.0.2]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.1...Release_v6.0.2
 [6.0.1]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.0...Release_v6.0.1
 [6.0.0]: https://github.com/AnthonyKopri/multi-git/compare/Release_v5.3.4...Release_v6.0.0
