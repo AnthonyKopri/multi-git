@@ -24,6 +24,8 @@ export const BACKEND_PROTOCOL = 1;
 const LEASE_RENEW_MS = 15_000;
 const IDENTIFY_TIMEOUT_MS = 1_000;
 const START_TIMEOUT_MS = 20_000;
+/** The shortest time between two attempts to start a backend. */
+const RELAUNCH_MS = 1_000;
 const REQUEST_TIMEOUT_MS = 15 * 60_000;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
@@ -189,7 +191,14 @@ function launchTarget(entry: string | undefined): { executable: string; entry: s
   return { executable: runtimeExecutable(), entry: fromAppRoot('out', 'node', 'server', 'daemon.js') };
 }
 
-function launchBackend(target: { executable: string; entry: string }): void {
+/** A backend this process started, and whether that process has ended since. */
+interface Launch {
+  at: number;
+  ended: boolean;
+}
+
+function launchBackend(target: { executable: string; entry: string }): Launch {
+  const launch: Launch = { at: Date.now(), ended: false };
   fs.mkdirSync(runtimeDirectory(), { recursive: true, mode: 0o700 });
   const log = fs.openSync(path.join(runtimeDirectory(), 'backend.log'), 'a', 0o600);
   try {
@@ -199,13 +208,20 @@ function launchBackend(target: { executable: string; entry: string }): void {
       stdio: ['ignore', log, log],
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     });
-    // A failed spawn surfaces as the connection loop timing out, with the log
-    // named in the error; there is nothing more useful to do with it here.
-    child.on('error', () => {});
+    // A spawn that keeps failing surfaces as the connection loop timing out,
+    // with the log named in the error; there is nothing more useful to do with
+    // it here.
+    child.on('error', () => {
+      launch.ended = true;
+    });
+    child.on('exit', () => {
+      launch.ended = true;
+    });
     child.unref();
   } finally {
     fs.closeSync(log);
   }
+  return launch;
 }
 
 // Not unref'd: in the CLI this wait may be the only thing keeping the process
@@ -271,7 +287,7 @@ export interface ConnectOptions {
 export async function connectBackend(options: ConnectOptions = {}): Promise<BackendConnection> {
   const wanted = options.version ?? appVersion();
   const deadline = Date.now() + START_TIMEOUT_MS;
-  let launched = false;
+  let launch: Launch | null = null;
 
   while (Date.now() < deadline) {
     const record = readBackendRecord();
@@ -282,7 +298,7 @@ export async function connectBackend(options: ConnectOptions = {}): Promise<Back
         identity.protocol === BACKEND_PROTOCOL && (options.exactVersion !== true || identity.version === wanted);
       if (compatible) {
         try { return await lease(record); }
-        catch { launched = false; await sleep(100); continue; }
+        catch { launch = null; await sleep(100); continue; }
       }
 
       const stopped = await controlCall<boolean>(record, 'shutdown-if-idle', {}, IDENTIFY_TIMEOUT_MS * 5)
@@ -291,14 +307,18 @@ export async function connectBackend(options: ConnectOptions = {}): Promise<Back
         throw new BackendVersionError(identity.version, wanted);
       }
       // Give it a moment to close its listeners before starting the new one.
-      launched = false;
+      launch = null;
       await sleep(250);
       continue;
     }
 
-    if (!launched) {
-      launchBackend(launchTarget(options.entry));
-      launched = true;
+    // A backend that finds the lock held exits and leaves the work to the
+    // owner. If nobody answers after that, the owner was not one: a crashed
+    // backend's pid can belong to some other program for a moment, which
+    // Windows makes likely. Trying again is safe, since the lock still decides
+    // which backend runs.
+    if (!launch || (launch.ended && Date.now() - launch.at >= RELAUNCH_MS)) {
+      launch = launchBackend(launchTarget(options.entry));
     }
     await sleep(100);
   }
