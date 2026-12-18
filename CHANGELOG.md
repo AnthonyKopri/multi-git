@@ -12,6 +12,19 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Changed
+
+- **Archives are read with tar 8.1.7**, up from 8.1.6. It only updates the
+  library's documentation; its code is the same.
+
+### Fixed
+
+- **Starting again after the background process crashed.** The app, the
+  terminal and the MCP server could wait 20 seconds and then report that the
+  Multi-Git backend did not start. This happened when another program had
+  briefly been given the crashed process's id, which Windows does often. They
+  now try again as soon as that id is free.
+
 ## [6.0.3] - 2026-12-17
 
 ### Changed

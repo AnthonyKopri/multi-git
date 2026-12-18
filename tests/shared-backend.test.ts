@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { build } from 'esbuild';
 
 import {
@@ -184,6 +185,27 @@ describe('shared backend', () => {
     const replacement = await connectBackend({ entry });
     expect(readBackendRecord()!.pid).not.toBe(pid);
     await replacement.close();
+  }, 30_000);
+
+  it('recovers when another program holds the dead backend\'s pid for a while', async () => {
+    // Windows hands a freed pid to the next process that starts. A backend
+    // started meanwhile must assume the owner is alive and bow out, so the
+    // client has to start another one once that program is gone.
+    const borrower = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
+    const ended = new Promise((resolve) => borrower.once('exit', resolve));
+    const lock = path.join(runtimeDir, 'owner.json');
+    fs.writeFileSync(lock, JSON.stringify({ pid: borrower.pid, token: 'dead-backend' }));
+    const release = setTimeout(() => borrower.kill('SIGKILL'), 3_000);
+
+    try {
+      const connection = await connectBackend({ entry });
+      expect(readBackendRecord()!.pid).not.toBe(borrower.pid);
+      await connection.close();
+    } finally {
+      clearTimeout(release);
+      borrower.kill('SIGKILL');
+      await ended;
+    }
   }, 30_000);
 });
 
