@@ -7,7 +7,7 @@
 // an operation blocks the app. A bar nested inside it would render a Cancel
 // button nobody could click, and no amount of behavioural testing of the button
 // itself would catch that.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 
 import { fromAppRoot } from '../src/server/app-root';
@@ -67,6 +67,13 @@ const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElemen
 
 beforeEach(async () => {
   await mount();
+});
+
+// A running operation keeps a one-second ticker going. Left alone it outlives
+// the test, and on a slow machine it fires after the document has been torn
+// down, which fails the whole run with "document is not defined".
+afterEach(() => {
+  publish([]);
 });
 
 describe('where the bar lives', () => {
