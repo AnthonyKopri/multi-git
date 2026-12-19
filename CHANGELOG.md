@@ -16,6 +16,8 @@ or Security. Remove empty headings when preparing a release.
 
 - **Archives are read with tar 8.1.7**, up from 8.1.6. It only updates the
   library's documentation; its code is the same.
+- **The terminal interface uses es-toolkit 1.54.0**, up from 1.53.2. It is a
+  small helper library beneath Ink, and nothing looks or works differently.
 
 ### Fixed
 
@@ -24,6 +26,14 @@ or Security. Remove empty headings when preparing a release.
   Multi-Git backend did not start. This happened when another program had
   briefly been given the crashed process's id, which Windows does often. They
   now try again as soon as that id is free.
+- **The Remotes panel reads prune settings the way Git does.** A repository that
+  turned pruning off was shown as pruning when your global Git configuration
+  turned it on, and `yes`, `on`, `1` or a `prune` line with no value was shown
+  as off. Saving the remote's form then wrote the wrong setting into the
+  repository, so a later fetch could delete remote-tracking branches you meant
+  to keep, or keep ones you meant to delete. A default push remote set in the
+  repository now also wins over a global one, and two remotes whose names differ
+  only in capitals no longer show each other's addresses.
 
 ## [6.0.3] - 2026-12-17
 
