@@ -10,6 +10,7 @@
 // "reachable" and "not reachable" are both real answers from real git with no
 // network and no credentials anywhere.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
 import path from 'node:path';
 import request, { type Test } from './helpers/request';
 import type { Express } from 'express';
@@ -104,6 +105,54 @@ describe('listing remotes', () => {
     git(repo, 'config', 'remote.origin.prune', 'false');
     const [explicit] = await listRemotes(repo);
     expect(explicit).toMatchObject({ prune: false, pruneInherited: false });
+  });
+
+  it.each(['yes', 'on', '1', 'TRUE'])('reads prune = %s as on, as git does', async (value) => {
+    const repo = createRepoWithHistory();
+    git(repo, 'remote', 'add', 'origin', 'https://example.com/repo.git');
+    git(repo, 'config', 'remote.origin.prune', value);
+
+    expect((await listRemotes(repo))[0]).toMatchObject({ prune: true, pruneInherited: false });
+  });
+
+  it('reads a prune key written with no value as on', async () => {
+    const repo = createRepoWithHistory();
+    git(repo, 'remote', 'add', 'origin', 'https://example.com/repo.git');
+    fs.appendFileSync(path.join(repo, '.git', 'config'), '[fetch]\n\tprune\n');
+
+    expect((await listRemotes(repo))[0]).toMatchObject({ prune: true, pruneInherited: true });
+  });
+
+  it('lets the last prune and default push remote win, as a repository overrides the global file', async () => {
+    const repo = createRepoWithHistory();
+    git(repo, 'remote', 'add', 'origin', 'https://example.com/a.git');
+    git(repo, 'remote', 'add', 'upstream', 'https://example.com/b.git');
+    git(repo, 'config', '--add', 'fetch.prune', 'true');
+    git(repo, 'config', '--add', 'fetch.prune', 'false');
+    git(repo, 'config', '--add', 'remote.pushDefault', 'upstream');
+    git(repo, 'config', '--add', 'remote.pushDefault', 'origin');
+
+    const remotes = await listRemotes(repo);
+
+    expect(remotes.map((remote) => remote.prune)).toEqual([false, false]);
+    expect(remotes.find((remote) => remote.isDefaultPush)?.name).toBe('origin');
+  });
+
+  it('keeps remotes apart whose names differ only in case', async () => {
+    const repo = createRepoWithHistory();
+    // `git remote add` refuses this on a case-insensitive disk, but a config
+    // file written elsewhere can hold it.
+    git(repo, 'config', 'remote.Fork.url', 'https://example.com/upper.git');
+    git(repo, 'config', 'remote.fork.url', 'https://example.com/lower.git');
+
+    const urls = Object.fromEntries(
+      (await listRemotes(repo)).map((remote) => [remote.name, remote.fetchUrl])
+    );
+
+    expect(urls).toEqual({
+      Fork: 'https://example.com/upper.git',
+      fork: 'https://example.com/lower.git'
+    });
   });
 
   it('keeps several remotes and several fetch refspecs apart', async () => {

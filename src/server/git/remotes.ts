@@ -10,6 +10,7 @@
 // can round-trip. Nothing here reimplements it.
 import { runGitCommand, tryGitCommand, GitError } from './run';
 import { InvalidGitArgumentError } from './args';
+import { parseGitBoolean } from '../../shared/git-config';
 import type {
   AddRemoteInput,
   RemoteConnectivity,
@@ -116,14 +117,22 @@ function refspecArg(value: unknown, label = 'Refspec'): string {
 
 // ---------- reading ----------
 
+/** Every value of each setting, in the order git reads them. */
+type RemoteConfig = Map<string, (string | null)[]>;
+
 /**
  * Every `remote.*` and `fetch.prune` setting, as key/value pairs.
  *
  * `--get-regexp` with `-z` gives one NUL-terminated record per key, where the
  * key and value are separated by the first newline. That is the only form that
  * survives a value containing whitespace.
+ *
+ * Keys are kept exactly as git prints them. It already lowercases the section
+ * and the setting, and it leaves the remote's name alone because names are case
+ * sensitive: `Fork` and `fork` are two remotes. A key written with no `=` is
+ * null, which git reads as true.
  */
-async function readRemoteConfig(repoPath: string): Promise<Map<string, string[]>> {
+async function readRemoteConfig(repoPath: string): Promise<RemoteConfig> {
   const result = await tryGitCommand(repoPath, [
     'config',
     '--get-regexp',
@@ -131,7 +140,7 @@ async function readRemoteConfig(repoPath: string): Promise<Map<string, string[]>
     '^(remote\\.|fetch\\.prune)'
   ]);
 
-  const entries = new Map<string, string[]>();
+  const entries: RemoteConfig = new Map();
   if (!result) {
     return entries;
   }
@@ -142,8 +151,8 @@ async function readRemoteConfig(repoPath: string): Promise<Map<string, string[]>
     }
 
     const newline = record.indexOf('\n');
-    const key = (newline === -1 ? record : record.slice(0, newline)).toLowerCase();
-    const value = newline === -1 ? '' : record.slice(newline + 1);
+    const key = newline === -1 ? record : record.slice(0, newline);
+    const value = newline === -1 ? null : record.slice(newline + 1);
 
     const existing = entries.get(key);
     if (existing) {
@@ -156,8 +165,25 @@ async function readRemoteConfig(repoPath: string): Promise<Map<string, string[]>
   return entries;
 }
 
-function first(entries: Map<string, string[]>, key: string): string | undefined {
-  return entries.get(key)?.[0];
+/** Every value of a setting git reads as a list, such as a refspec. */
+function all(entries: RemoteConfig, key: string): string[] {
+  return (entries.get(key) ?? []).map((value) => value ?? '');
+}
+
+/**
+ * The value of a setting that holds one, or undefined when it is not set.
+ *
+ * The last one wins. Git lists the system and global files before the
+ * repository's own, so this is what lets a repository override them.
+ */
+function last(entries: RemoteConfig, key: string): string | null | undefined {
+  return entries.get(key)?.at(-1);
+}
+
+/** A setting as git's own boolean, or undefined when it is not set. */
+function flag(entries: RemoteConfig, key: string): boolean | undefined {
+  const value = last(entries, key);
+  return value === undefined ? undefined : parseGitBoolean(value) === true;
 }
 
 /**
@@ -179,22 +205,22 @@ export async function listRemotes(repoPath: string): Promise<RemoteInfo[]> {
     .filter((line) => line !== '');
 
   const config = await readRemoteConfig(repoPath);
-  const inheritedPrune = first(config, 'fetch.prune') === 'true';
-  const defaultPush = first(config, 'remote.pushdefault');
+  const inheritedPrune = flag(config, 'fetch.prune') ?? false;
+  const defaultPush = last(config, 'remote.pushdefault');
 
   return names.map((name) => {
-    const key = name.toLowerCase();
-    const fetchUrl = first(config, `remote.${key}.url`) ?? '';
-    const pushUrl = first(config, `remote.${key}.pushurl`) ?? fetchUrl;
-    const prune = first(config, `remote.${key}.prune`);
+    // A remote can have several URLs, and the first is the one git fetches from.
+    const fetchUrl = all(config, `remote.${name}.url`)[0] ?? '';
+    const pushUrl = all(config, `remote.${name}.pushurl`)[0] ?? fetchUrl;
+    const prune = flag(config, `remote.${name}.prune`);
 
     return {
       name,
       fetchUrl,
       pushUrl,
-      fetchRefspecs: config.get(`remote.${key}.fetch`) ?? [],
-      pushRefspecs: config.get(`remote.${key}.push`) ?? [],
-      prune: prune === undefined ? inheritedPrune : prune === 'true',
+      fetchRefspecs: all(config, `remote.${name}.fetch`),
+      pushRefspecs: all(config, `remote.${name}.push`),
+      prune: prune ?? inheritedPrune,
       pruneInherited: prune === undefined,
       isDefaultPush: defaultPush === name
     };
