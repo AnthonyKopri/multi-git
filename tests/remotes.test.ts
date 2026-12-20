@@ -19,7 +19,7 @@ import { createApp } from '../src/server/app';
 import { clearRepoPathCache } from '../src/server/middleware/repo-path';
 import { clearCheckpoints, listCheckpoints } from '../src/server/safety-net/checkpoints';
 import { clearRecoveryCache } from '../src/server/safety-net/recovery';
-import { listRemotes } from '../src/server/git/remotes';
+import { listRemotes, setDefaultPushRemote, updateRemote } from '../src/server/git/remotes';
 import { cleanupRepos, createRepoWithHistory, createTempDir, git } from './helpers/temp-repo';
 import type { RemoteInfo } from '../src/shared/remote-types';
 
@@ -136,6 +136,20 @@ describe('listing remotes', () => {
 
     expect(remotes.map((remote) => remote.prune)).toEqual([false, false]);
     expect(remotes.find((remote) => remote.isDefaultPush)?.name).toBe('origin');
+  });
+
+  it('saves prune and the default push remote over keys listed twice', async () => {
+    const repo = createRepoWithHistory();
+    git(repo, 'remote', 'add', 'origin', 'https://example.com/a.git');
+    for (const value of ['true', 'false']) {
+      git(repo, 'config', '--add', 'remote.origin.prune', value);
+      git(repo, 'config', '--add', 'remote.pushDefault', 'elsewhere');
+    }
+
+    await updateRemote(repo, { name: 'origin', prune: true });
+    await setDefaultPushRemote(repo, 'origin');
+
+    expect((await listRemotes(repo))[0]).toMatchObject({ prune: true, isDefaultPush: true });
   });
 
   it('keeps remotes apart whose names differ only in case', async () => {

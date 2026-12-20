@@ -14,8 +14,8 @@ or Security. Remove empty headings when preparing a release.
 
 ### Changed
 
-- **Archives are read with tar 8.1.7**, up from 8.1.6. It only updates the
-  library's documentation; its code is the same.
+- **Archives are read with tar 8.1.8**, up from 8.1.6. Archives holding many
+  files in deep folders unpack faster.
 - **The terminal interface uses es-toolkit 1.54.0**, up from 1.53.2. It is a
   small helper library beneath Ink, and nothing looks or works differently.
 
@@ -34,6 +34,11 @@ or Security. Remove empty headings when preparing a release.
   to keep, or keep ones you meant to delete. A default push remote set in the
   repository now also wins over a global one, and two remotes whose names differ
   only in capitals no longer show each other's addresses.
+- **A setting listed twice in a repository's Git configuration no longer gets in
+  the way.** Switching such a repository to the System SSH profile said it had
+  worked while Git went on using the old key, and choosing another key, saving a
+  remote's prune setting or picking the default push remote failed with an
+  error. Multi-Git now replaces or removes every copy of the setting.
 
 ## [6.0.3] - 2026-12-17
 

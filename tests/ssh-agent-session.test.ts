@@ -142,6 +142,21 @@ describe('repository routing', () => {
     expect(await readRepoSshCommand(repo)).toBeNull();
   });
 
+  it('replaces and clears a pin that is listed twice', async () => {
+    const stale = buildRepoSshCommand(path.join(workspace, 'id_old'));
+    git(repo, 'config', '--local', '--add', SSH_COMMAND_KEY, stale);
+    git(repo, 'config', '--local', '--add', SSH_COMMAND_KEY, stale);
+
+    await setRepoSshCommand(repo, keyPath);
+    expect(git(repo, 'config', '--local', '--get-all', SSH_COMMAND_KEY).trim()).toBe(
+      buildRepoSshCommand(keyPath)
+    );
+
+    git(repo, 'config', '--local', '--add', SSH_COMMAND_KEY, stale);
+    expect((await clearRepoSshCommand(repo)).changed).toBe(true);
+    expect(await readRepoSshCommand(repo)).toBeNull();
+  });
+
   it('handles a key path with spaces and non-ASCII', async () => {
     const awkward = path.join(workspace, 'my keys', 'café', 'id_ed25519');
     fs.mkdirSync(path.dirname(awkward), { recursive: true });
