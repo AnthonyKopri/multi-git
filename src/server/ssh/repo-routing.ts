@@ -81,22 +81,24 @@ export async function setRepoSshCommand(
     return { changed: false, value };
   }
 
-  await runGitCommand(repoPath, ['config', '--local', SSH_COMMAND_KEY, value]);
+  // `--replace-all` because git refuses a plain write to a key listed twice.
+  await runGitCommand(repoPath, ['config', '--local', '--replace-all', SSH_COMMAND_KEY, value]);
   return { changed: true, value };
 }
 
 /**
  * Removes the pin, for the System profile.
  *
- * `--unset` exits 5 when the key is not there, which is the ordinary case for
- * a repository that was never pinned, so it is not treated as a failure.
+ * `--unset-all` rather than `--unset`, which refuses a key listed twice and
+ * would leave the pin in force. Both exit 5 when the key is not there, which
+ * can only mean someone else removed it first, so that is not a failure.
  */
 export async function clearRepoSshCommand(repoPath: string): Promise<{ changed: boolean }> {
   if ((await readRepoSshCommand(repoPath)) === null) {
     return { changed: false };
   }
 
-  await tryGitCommand(repoPath, ['config', '--local', '--unset', SSH_COMMAND_KEY]);
+  await tryGitCommand(repoPath, ['config', '--local', '--unset-all', SSH_COMMAND_KEY]);
   return { changed: true };
 }
 
