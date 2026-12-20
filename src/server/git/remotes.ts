@@ -314,7 +314,13 @@ async function applyRemoteOptions(
   }
 
   if (input.prune !== undefined) {
-    await runGitCommand(repoPath, ['config', `remote.${name}.prune`, String(input.prune)]);
+    // `--replace-all` because git refuses a plain write to a key listed twice.
+    await runGitCommand(repoPath, [
+      'config',
+      '--replace-all',
+      `remote.${name}.prune`,
+      String(input.prune)
+    ]);
   }
 }
 
@@ -364,7 +370,7 @@ export async function setDefaultPushRemote(repoPath: string, name: unknown): Pro
   }
 
   const remote = await requireRemote(repoPath, name);
-  await runGitCommand(repoPath, ['config', 'remote.pushDefault', remote.name]);
+  await runGitCommand(repoPath, ['config', '--replace-all', 'remote.pushDefault', remote.name]);
 }
 
 // ---------- prune ----------
