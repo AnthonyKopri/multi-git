@@ -12,6 +12,8 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+## [6.0.4] - 2026-12-20
+
 ### Changed
 
 - **Archives are read with tar 8.1.8**, up from 8.1.6. Archives holding many
@@ -1526,7 +1528,8 @@ name says, without waiting for you to press Fetch.
 
 - Initial release.
 
-[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.3...HEAD
+[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.4...HEAD
+[6.0.4]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.3...Release_v6.0.4
 [6.0.3]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.2...Release_v6.0.3
 [6.0.2]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.1...Release_v6.0.2
 [6.0.1]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.0...Release_v6.0.1
