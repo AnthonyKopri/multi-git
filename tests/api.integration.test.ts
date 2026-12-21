@@ -782,6 +782,20 @@ describe('the repository identity', () => {
     expect(body).toMatchObject({ name: 'New Name', email: 'new@example.com', isLocal: true });
   });
 
+  it('replaces an identity that is listed twice', async () => {
+    const repo = createRepoWithHistory();
+    git(repo, 'config', '--local', '--add', 'user.name', 'Second Name');
+    git(repo, 'config', '--local', '--add', 'user.email', 'second@example.com');
+
+    await api(repo)
+      .post('/api/git/identity')
+      .send({ name: 'New Name', email: 'new@example.com' })
+      .expect(200);
+
+    expect(git(repo, 'config', '--local', '--get-all', 'user.name').trim()).toBe('New Name');
+    expect(git(repo, 'config', '--local', '--get-all', 'user.email').trim()).toBe('new@example.com');
+  });
+
   it('rejects an incomplete identity', async () => {
     const repo = createRepoWithHistory();
     await api(repo).post('/api/git/identity').send({ name: 'Only Name' }).expect(400);

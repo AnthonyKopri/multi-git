@@ -237,6 +237,37 @@ describe('signing configuration', () => {
     expect(config.isRepoLevel).toBe(true);
   });
 
+  it('saves over settings that are listed twice', async () => {
+    const repo = createRepoWithHistory();
+    const keys = ['gpg.format', 'user.signingkey', 'commit.gpgsign', 'tag.gpgsign', 'gpg.ssh.allowedsignersfile'];
+    const repeat = (): void => {
+      for (const name of keys) {
+        git(repo, 'config', '--local', '--add', name, 'false');
+        git(repo, 'config', '--local', '--add', name, 'false');
+      }
+    };
+
+    repeat();
+    await api(repo)
+      .post('/api/git/signing/config')
+      .send({
+        mode: 'ssh',
+        signingKey: '/keys/id_ed25519.pub',
+        signCommitsByDefault: true,
+        signTagsByDefault: true,
+        allowedSignersFile: '/keys/allowed_signers'
+      })
+      .expect(200);
+
+    const values = keys.map((name) => git(repo, 'config', '--local', '--get-all', name).trim());
+    expect(values).toEqual(['ssh', '/keys/id_ed25519.pub', 'true', 'true', '/keys/allowed_signers']);
+
+    repeat();
+    await api(repo).post('/api/git/signing/config').send({ mode: 'off' }).expect(200);
+    expect(git(repo, 'config', '--local', '--get-all', 'commit.gpgsign').trim()).toBe('false');
+    expect(git(repo, 'config', '--local', '--get-all', 'tag.gpgsign').trim()).toBe('false');
+  });
+
   it('configures SSH signing and reports it back', async () => {
     const repo = createRepoWithHistory();
 

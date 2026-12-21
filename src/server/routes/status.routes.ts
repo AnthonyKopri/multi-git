@@ -153,8 +153,8 @@ statusRouter.post(
     // and relying on the implicit scope left no way to say so.
     const gitScope = scope === 'global' ? '--global' : '--local';
 
-    await runGitCommand(repoPath, ['config', gitScope, 'user.name', safeName]);
-    await runGitCommand(repoPath, ['config', gitScope, 'user.email', safeEmail]);
+    await runGitCommand(repoPath, ['config', gitScope, '--replace-all', 'user.name', safeName]);
+    await runGitCommand(repoPath, ['config', gitScope, '--replace-all', 'user.email', safeEmail]);
 
     res.json({ success: true, name: safeName, email: safeEmail, scope: gitScope.slice(2) });
   }

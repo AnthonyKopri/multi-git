@@ -211,6 +211,21 @@ describe('applyProfile', () => {
     expect(await readRepoSshCommand(repo)).toBe(custom);
   });
 
+  it('applies the profile identity over one that is listed twice', async () => {
+    for (const value of ['one', 'two']) {
+      git(repo, 'config', '--local', '--add', 'user.name', value);
+      git(repo, 'config', '--local', '--add', 'user.email', `${value}@example.com`);
+    }
+    const session = await sessionWithConfig([
+      { id: 'p1', label: 'Work', privateKeyPath: keyPath, userName: 'Work Name', userEmail: 'work@example.com' }
+    ]);
+
+    await session.applyProfile({ repoPath: repo, profileId: 'p1', runner: readyAgent() });
+
+    expect(git(repo, 'config', '--local', '--get-all', 'user.name').trim()).toBe('Work Name');
+    expect(git(repo, 'config', '--local', '--get-all', 'user.email').trim()).toBe('work@example.com');
+  });
+
   it('reports an unknown profile without touching anything', async () => {
     const session = await sessionWithConfig([]);
 
