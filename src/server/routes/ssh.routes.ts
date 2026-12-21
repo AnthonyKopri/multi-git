@@ -473,11 +473,11 @@ sshRouter.post(
 
     if (profile && setGlobalIdentity === true && profile.userEmail) {
       await runGitCommand(process.cwd(), [
-        'config', '--global', 'user.name',
+        'config', '--global', '--replace-all', 'user.name',
         profile.userName || profile.label
       ]);
       await runGitCommand(process.cwd(), [
-        'config', '--global', 'user.email', profile.userEmail
+        'config', '--global', '--replace-all', 'user.email', profile.userEmail
       ]);
       identityApplied = true;
     }

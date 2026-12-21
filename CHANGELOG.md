@@ -12,6 +12,15 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Fixed
+
+- **Saving an identity or signing settings works when Git lists them twice.** If
+  a repository's Git configuration held two names, emails or signing settings,
+  setting the committer identity, changing commit signing or choosing an SSH
+  profile with an email failed with an error. Multi-Git now replaces every copy,
+  as 6.0.4 already did for SSH keys and remotes. The same goes for your global
+  name and email.
+
 ## [6.0.4] - 2026-12-20
 
 ### Changed
