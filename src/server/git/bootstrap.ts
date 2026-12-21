@@ -90,8 +90,8 @@ export async function createInitialCommit(
     // Local scope only: the wizard knows which account this repository belongs
     // to, and writing that here is what lets the commit succeed on a machine
     // with no global identity at all.
-    await runGitCommand(repoPath, ['config', 'user.name', author.name]);
-    await runGitCommand(repoPath, ['config', 'user.email', author.email]);
+    await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'user.name', author.name]);
+    await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'user.email', author.email]);
   }
 
   await runGitCommand(repoPath, ['add', '-A']);

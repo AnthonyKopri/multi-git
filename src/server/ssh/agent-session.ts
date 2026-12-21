@@ -284,8 +284,8 @@ async function applyRepoIdentity(repoPath: string, profile: SshProfile): Promise
     return false;
   }
 
-  await runGitCommand(repoPath, ['config', '--local', 'user.name', name]);
-  await runGitCommand(repoPath, ['config', '--local', 'user.email', profile.userEmail]);
+  await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'user.name', name]);
+  await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'user.email', profile.userEmail]);
 
   return true;
 }

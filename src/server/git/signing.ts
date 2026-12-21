@@ -320,20 +320,21 @@ export async function writeSigningConfig(
 
   if (input.mode === 'off') {
     await unsetLocal(repoPath, 'user.signingkey');
-    await runGitCommand(repoPath, ['config', '--local', 'commit.gpgsign', 'false']);
-    await runGitCommand(repoPath, ['config', '--local', 'tag.gpgsign', 'false']);
+    await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'commit.gpgsign', 'false']);
+    await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'tag.gpgsign', 'false']);
     return readSigningConfig(repoPath);
   }
 
   await runGitCommand(repoPath, [
     'config',
     '--local',
+    '--replace-all',
     'gpg.format',
     input.mode === 'ssh' ? 'ssh' : 'openpgp'
   ]);
 
   if (typeof input.signingKey === 'string' && input.signingKey !== '') {
-    await runGitCommand(repoPath, ['config', '--local', 'user.signingkey', input.signingKey]);
+    await runGitCommand(repoPath, ['config', '--local', '--replace-all', 'user.signingkey', input.signingKey]);
   } else if (input.signingKey === null) {
     await unsetLocal(repoPath, 'user.signingkey');
   }
@@ -341,12 +342,14 @@ export async function writeSigningConfig(
   await runGitCommand(repoPath, [
     'config',
     '--local',
+    '--replace-all',
     'commit.gpgsign',
     input.signCommitsByDefault === true ? 'true' : 'false'
   ]);
   await runGitCommand(repoPath, [
     'config',
     '--local',
+    '--replace-all',
     'tag.gpgsign',
     input.signTagsByDefault === true ? 'true' : 'false'
   ]);
@@ -355,6 +358,7 @@ export async function writeSigningConfig(
     await runGitCommand(repoPath, [
       'config',
       '--local',
+      '--replace-all',
       'gpg.ssh.allowedsignersfile',
       input.allowedSignersFile
     ]);
