@@ -21,6 +21,13 @@ or Security. Remove empty headings when preparing a release.
   as 6.0.4 already did for SSH keys and remotes. The same goes for your global
   name and email.
 
+### Security
+
+- **Archives are read with tar 8.1.9**, up from 8.1.8. On Linux and macOS, an
+  archive could create a symbolic link that points outside the folder it is
+  unpacked into ([GHSA-4fq2-59rh-c7cw](https://github.com/isaacs/node-tar/security/advisories/GHSA-4fq2-59rh-c7cw),
+  low severity). Multi-Git uses tar when it installs or updates the terminal edition.
+
 ## [6.0.4] - 2026-12-20
 
 ### Changed
