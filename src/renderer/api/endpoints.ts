@@ -22,7 +22,7 @@ import type {
   DiffSource,
   PatchAction
 } from '../../shared/diff-types';
-import type { RecoveryResponse } from '../../shared/recovery-types';
+import type { BringBackResponse, RecoveryResponse } from '../../shared/recovery-types';
 import type {
   AddRemoteInput,
   RemoteConnectivity,
@@ -644,6 +644,10 @@ export const recoveryBranch = (oid: string, branchName: string) =>
   api.post<Api.Ok & { branch: string; oid: string }>('/api/git/recovery/branch', {
     body: { oid, branchName }
   });
+
+/** Recreates deleted branches and relists a dropped stash. Moves nothing. */
+export const bringBack = (pointId: string, items: { branches: string[]; stash: boolean }) =>
+  api.post<BringBackResponse>('/api/git/recovery/bring-back', { body: { pointId, ...items } });
 
 export const recoveryRestore = (pointId: string, ref: string) =>
   api.post<Api.Ok & { ref: string; oid: string; shortOid: string }>('/api/git/recovery/restore', {

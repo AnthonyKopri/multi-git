@@ -465,11 +465,24 @@ everything that happened outside Multi-Git too.
 
 From both Recovery Points and reflog you can create a branch at a recorded position, which recovers
 work without moving anything you are standing on, or copy the equivalent Git
-command. A Recovery Point also offers **Restore**, which hard-resets the branch
-recorded by that point and says so; reflog rows stay read-only. Restoring records
-a recovery point of its own, so undoing an undo works. Points expire
-after 14 days by default, and expiry is frozen entirely while a merge or rebase
-is unfinished.
+command. What else a Recovery Point offers depends on what the operation did:
+
+- **Bring back** is for a deleted branch or a dropped stash. The branch is
+  created again under its own name, at the commit it had. Branches deleted
+  together come back together or one at a time. A stash goes back on top of the
+  stash list and is not applied. The branch you are on and your files stay as
+  they are. If a branch with that name exists again, Multi-Git says so, leaves
+  it alone, and offers to bring the old one back under another name. The
+  uncommitted work of a removed worktree comes back the same way, as a stash.
+- **Restore** is what every other point offers. It hard-resets the branch recorded
+  by that point and says so. Restoring records a recovery point of its own, so
+  undoing an undo works.
+
+Reflog rows stay read-only. Points expire after 14 days by default, and expiry
+is frozen entirely while a merge or rebase is unfinished. A point remembers
+where a commit was and does not keep a copy of it, so an old branch or stash can
+be cleaned up by Git before its point expires; the row then says so. A branch
+comes back without its upstream setting, which Git discards when it deletes one.
 
 **Recently Discarded** stores a copy of file contents before per-file or bulk discard. Copies:
 
@@ -581,7 +594,7 @@ The **Worktrees** section in the sidebar lists every worktree of the open reposi
 - **Lock** with an optional reason, so Git refuses to prune or remove it — for a worktree on a removable drive, for instance. The reason is shown wherever the lock gets in the way.
 - **Move** a worktree, or **Repair links** after folders were moved outside Multi-Git.
 - **Prune preview** lists the worktrees Git would forget because their folders are gone. Looking never removes anything.
-- **Remove** refuses a worktree that is dirty or locked. Removing one with uncommitted changes anyway requires typing its folder name. Multi-Git snapshots tracked staged and unstaged work into the shared object store first, but Git cannot make that snapshot from untracked-only files; the confirmation warns that untracked files are not recoverable after forced removal.
+- **Remove** refuses a worktree that is dirty or locked. Removing one with uncommitted changes anyway requires typing its folder name. Multi-Git snapshots tracked staged and unstaged work into the shared object store first, and Safety Net can bring that snapshot back as a stash. Git cannot make one from untracked-only files; the confirmation warns that untracked files are not recoverable after forced removal.
 
 One account per repository family: a repository and its worktrees share one `.git/config`, so they share one SSH identity. Choosing an account in any worktree sets it for all of them, which is what Git will actually do.
 
@@ -905,6 +918,13 @@ curl http://localhost:3000/api/app-info
 curl -H "x-repo-path: /path/to/repository" \
   http://localhost:3000/api/git/recovery
 
+# Bring back a branch that one of those points saw deleted. Leave "branches" out
+# to bring back everything the point's operation removed, a stash included.
+curl -X POST http://localhost:3000/api/git/recovery/bring-back \
+  -H "Content-Type: application/json" \
+  -H "x-repo-path: /path/to/repository" \
+  -d '{"pointId":"<id from that list>","branches":["holiday-menu"]}'
+
 # Search commits
 curl -H "x-repo-path: /path/to/repository" \
   "http://localhost:3000/api/git/search/commits?query=fix&author=jane&limit=20"
@@ -1010,7 +1030,7 @@ PORT=3001 npm start
 
 ### A risky action needs to be undone
 
-First check **Safety Net**. Checkpoint undo is available only during the current app/backend session, durable recovery points normally remain for 14 days, Git's reflog covers ref movement from inside and outside Multi-Git, and discarded file copies last up to 24 hours. If none contains what you need, use your backup before making more changes.
+First check **Safety Net**. Checkpoint undo is available only during the current app/backend session, durable recovery points normally remain for 14 days and can bring back a deleted branch or a dropped stash, Git's reflog covers ref movement from inside and outside Multi-Git, and discarded file copies last up to 24 hours. If none contains what you need, use your backup before making more changes.
 
 ### Build output is large
 

@@ -343,7 +343,7 @@ export function handleStashAction(target: HTMLElement, event: MouseEvent): void 
 
 export async function dropStash(ref: string): Promise<void> {
   const { confirmed } = await confirmDialog(
-    `Permanently delete ${ref}? Stashed changes cannot be recovered afterwards.`,
+    `Drop ${ref}? Its changes leave the stash list.\n\nA recovery point is recorded first, so it can be brought back from Safety Net.`,
     { title: 'Drop stash', confirmLabel: 'Drop', danger: true }
   );
   if (!confirmed) {

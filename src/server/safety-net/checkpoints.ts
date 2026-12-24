@@ -12,6 +12,7 @@
 import path from 'node:path';
 
 import { tryGitCommand } from '../git/run';
+import { removesRefs } from './bring-back';
 import { captureRecoveryPoint } from './recovery';
 import type { RecoveryOperation } from '../../shared/recovery-types';
 
@@ -57,22 +58,29 @@ export interface CheckpointOptions {
  *
  * Silently does nothing in a repository with no commits, where there is no
  * HEAD to return to. Passing an `operation` also writes a durable recovery
- * point, which is what survives a restart.
+ * point, which is what survives a restart. For an operation that removes
+ * something rather than moves HEAD, that point is all it writes, and it is
+ * written with or without a HEAD.
  */
 export async function captureCheckpoint(
   repoPath: string,
   label: string,
   options: CheckpointOptions = {}
 ): Promise<void> {
-  const result = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
-  const head = result?.stdout.trim();
-  if (!head) {
-    return;
-  }
+  // Everything in this list is undone by resetting the branch to HEAD as it
+  // was. That returns neither a deleted branch nor a dropped stash, so those
+  // are left out: the recovery point below is what brings them back.
+  if (options.operation === undefined || !removesRefs(options.operation)) {
+    const result = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
+    const head = result?.stdout.trim();
+    if (!head) {
+      return;
+    }
 
-  const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
-  stack.unshift({ id: newId(), label, head, createdAt: Date.now() });
-  checkpointsByRepo.set(key(repoPath), stack.slice(0, MAX_CHECKPOINTS));
+    const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
+    stack.unshift({ id: newId(), label, head, createdAt: Date.now() });
+    checkpointsByRepo.set(key(repoPath), stack.slice(0, MAX_CHECKPOINTS));
+  }
 
   if (options.operation !== undefined) {
     const input: Parameters<typeof captureRecoveryPoint>[1] = {

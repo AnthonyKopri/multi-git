@@ -35,7 +35,7 @@ What the terminal UI (`multi-git tui`) covers, workflow by workflow, against the
 | | Interactive rebase plan | ◐ | `Enter` cycles an entry's action, `J`/`K` reorder, `:start-rebase` applies |
 | | Rebase continue, skip, abort, split | ✅ | |
 | | Conflicts | ◐ | Both sides are shown; the resolution is written in the editor (`Ctrl+e`), not a three-pane merge view |
-| Recovery | Safety Net, reflog, recover to a branch, restore a ref, discarded files | ✅ | `Space u` |
+| Recovery | Safety Net, reflog, bring back deleted branches or a dropped stash, recover to a branch, restore a ref, discarded files | ✅ | `Space u` |
 | Signing | Status, configure SSH or GPG signing | ✅ | |
 | Submodules | List, init, update, sync, deinit | ✅ | |
 | LFS | Status, install, track, untrack, fetch/pull/prune, lock, unlock | ✅ | |

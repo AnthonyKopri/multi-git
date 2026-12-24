@@ -45,6 +45,63 @@ export interface RecoveryPoint {
   expiresAt: string | null;
 }
 
+/**
+ * Where something an operation removed stands now.
+ *
+ * - `gone`: not there, and it can be brought back.
+ * - `present`: there, exactly as recorded, so there is nothing to bring back.
+ * - `replaced`: a branch with that name exists at another commit. It is never
+ *   overwritten.
+ * - `collected`: not there, and Git has cleaned up its commit too.
+ */
+export type RemovedState = 'gone' | 'present' | 'replaced' | 'collected';
+
+/** A branch or a stash that the operation behind a recovery point removed. */
+export interface RemovedItem {
+  kind: 'branch' | 'stash';
+  /**
+   * The branch's short name, or the stash's message as the stash list shows
+   * it. Empty for a stash whose commit is gone, since the message went with it.
+   */
+  name: string;
+  /** The commit the branch pointed at, or the stash commit itself. */
+  oid: string;
+  state: RemovedState;
+  /** Subject of the branch's last commit. Empty for a stash, or once collected. */
+  subject: string;
+  /** Where the branch with that name points now, when it was replaced. */
+  currentOid?: string;
+}
+
+/** A recovery point as the API lists it: the journal's record, and where it stands. */
+export interface ListedRecoveryPoint extends RecoveryPoint {
+  /**
+   * What the operation removed, for the operations that remove something
+   * rather than move the branch you are on. Empty when none of it can be named.
+   *
+   * Absent for every other operation, whose way back is to move that branch
+   * again.
+   */
+  removed?: RemovedItem[];
+}
+
+/** What became of one item that was asked for. */
+export interface BringBackResult {
+  kind: RemovedItem['kind'];
+  name: string;
+  oid: string;
+  outcome: 'restored' | 'present' | 'replaced' | 'collected' | 'failed';
+  /** What happened, as a sentence, so that every client says the same. */
+  label: string;
+}
+
+export interface BringBackResponse {
+  success: true;
+  results: BringBackResult[];
+  /** How many of the results were brought back. At least one, or it is an error. */
+  restored: number;
+}
+
 export interface ReflogEntry {
   /** The ref walked, e.g. `HEAD` or `refs/heads/main`. */
   ref: string;
@@ -62,7 +119,7 @@ export interface ReflogEntry {
 
 export interface RecoveryResponse {
   success: true;
-  points: RecoveryPoint[];
+  points: ListedRecoveryPoint[];
   reflog: ReflogEntry[];
   retentionDays: number;
   /** True when a merge, rebase or similar is unfinished, so nothing expired. */

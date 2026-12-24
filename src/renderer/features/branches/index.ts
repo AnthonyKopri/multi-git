@@ -227,7 +227,7 @@ export async function deleteBranch(branch: string): Promise<void> {
     }
 
     const forced = await confirmDialog(
-      `"${branch}" has commits that are not merged anywhere else. Deleting it discards them.`,
+      `"${branch}" has commits that are not merged anywhere else.\n\nA recovery point is recorded first, so the branch can be brought back from Safety Net.`,
       { title: 'Force delete branch?', confirmLabel: 'Force Delete', danger: true }
     );
     if (!forced.confirmed) {
