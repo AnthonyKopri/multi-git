@@ -154,7 +154,7 @@ stagingRouter.post(
 
     // The file contents go to the trash below, which is what actually brings
     // a bulk discard back. The recovery point is the journal entry that says
-    // it happened, and where HEAD was when it did.
+    // it happened, and leads there.
     await captureCheckpoint(repoPath, 'Discard all working-tree changes', {
       operation: 'discard-all'
     });

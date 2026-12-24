@@ -17,8 +17,8 @@ import type { Express } from 'express';
 
 import { createApp } from '../src/server/app';
 import { clearRepoPathCache } from '../src/server/middleware/repo-path';
-import { clearCheckpoints, listCheckpoints } from '../src/server/safety-net/checkpoints';
-import { clearRecoveryCache } from '../src/server/safety-net/recovery';
+import { clearCheckpoints } from '../src/server/safety-net/checkpoints';
+import { clearRecoveryCache, listRecoveryPoints } from '../src/server/safety-net/recovery';
 import { listRemotes, setDefaultPushRemote, updateRemote } from '../src/server/git/remotes';
 import { cleanupRepos, createRepoWithHistory, createTempDir, git } from './helpers/temp-repo';
 import type { RemoteInfo } from '../src/shared/remote-types';
@@ -316,9 +316,9 @@ describe('removing a remote', () => {
     await api(repo).delete('/api/remotes').send({ name: 'origin' }).expect(200);
 
     expect(await listRemotes(repo)).toEqual([]);
-    // The tracking refs go with the remote, so the checkpoint is the only
+    // The tracking refs go with the remote, so the recovery point is the only
     // record left that they existed.
-    expect(listCheckpoints(repo)[0]?.label).toMatch(/Removed remote origin/);
+    expect((await listRecoveryPoints(repo))[0]?.label).toMatch(/Removed remote origin/);
   });
 
   it('refuses to remove one that does not exist', async () => {
@@ -370,7 +370,7 @@ describe('pruning', () => {
 
     expect(response.body.pruned).toContain('origin/doomed');
     expect(git(clone, 'branch', '-r')).not.toContain('origin/doomed');
-    expect(listCheckpoints(clone)[0]?.label).toMatch(/Pruned 1 stale ref/);
+    expect((await listRecoveryPoints(clone))[0]?.label).toMatch(/Pruned 1 stale ref/);
   });
 
   it('reports an empty preview when nothing is stale', async () => {
