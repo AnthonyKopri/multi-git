@@ -18,6 +18,8 @@ import { connectBackend } from '../runtime/connection';
 import type { BackendConnection } from '../runtime/connection';
 import { prepareRequest, executeRequest, serverOrigin } from '../agent-cli/client';
 import { autoPullBlockedReason } from '../../shared/auto-pull';
+import { restoreQuestion } from '../../shared/move-back';
+import type { MoveBackPreviewResponse } from '../../shared/move-back';
 import type { StatusResponse } from '../../shared/api-types';
 import type { ClientConfig } from '../../shared/config-types';
 import type { DiffFile } from '../../shared/diff-types';
@@ -639,6 +641,16 @@ export function Terminal({
     }
     if (action.id === 'remote-prune') {
       preview = await api('GET', '/api/remotes/prune-preview', input);
+    }
+    if (action.id === 'recover-ref') {
+      const { label, plan } = (await api(
+        'GET',
+        '/api/git/recovery/restore-preview',
+        input
+      )) as MoveBackPreviewResponse;
+      preview = restoreQuestion(label, plan);
+      // Holds the backend to what this review says about the files.
+      input = { ...input, keepFiles: !plan.movesFiles };
     }
     setForm(null);
     setPending({ action, input, preview });

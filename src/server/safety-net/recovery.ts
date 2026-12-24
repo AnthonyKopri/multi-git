@@ -117,6 +117,8 @@ export interface CaptureInput {
   label: string;
   /** Extra refs the operation could move, beyond HEAD and the current branch. */
   refs?: readonly string[];
+  /** The one ref it moves, when it leaves HEAD and the current branch alone. */
+  movedRef?: string;
   /** A stash commit the operation would otherwise drop. */
   stashRef?: string;
   retentionDays?: number;
@@ -148,7 +150,8 @@ export async function captureRecoveryPoint(
       refs[headRef] = headOid;
     }
 
-    for (const ref of input.refs ?? []) {
+    const { movedRef } = input;
+    for (const ref of [...(input.refs ?? []), ...(movedRef === undefined ? [] : [movedRef])]) {
       const resolved = await tryGitCommand(repoPath, ['rev-parse', '--verify', '--quiet', ref]);
       const oid = resolved?.stdout.trim();
       if (oid) {
@@ -173,6 +176,9 @@ export async function captureRecoveryPoint(
       expiresAt: retention > 0 ? new Date(createdAt + retention * DAY_MS).toISOString() : null
     };
 
+    if (movedRef !== undefined && refs[movedRef] !== undefined) {
+      point.movedRef = movedRef;
+    }
     if (input.stashRef !== undefined && input.stashRef !== '') {
       point.stashRef = input.stashRef;
     }

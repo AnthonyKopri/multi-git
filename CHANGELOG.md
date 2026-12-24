@@ -30,6 +30,18 @@ or Security. Remove empty headings when preparing a release.
   Undoing one there was the same reset, and returned nothing.
 - **Deleting a branch or dropping a stash is recorded on a new branch without
   commits too.** Nothing was saved there before.
+- **Restore and Undo only move the branch the operation ran on.** Both hard-reset
+  whichever branch was checked out. If you merged into `main`, switched to another
+  branch and then undid the merge, `main` stayed merged and the other branch lost
+  its commits and files instead. Restore even reported that `main` was restored.
+  Now `main` goes back, and the branch you are on, the index and your files stay
+  as they are. The question and the answer name the branch that moves, in the
+  terminal edition too. A branch that another worktree has checked out is refused
+  and left alone, and undoing something done on a detached `HEAD` never moves a
+  branch. Undo records a recovery point before it moves a branch you are not on.
+  With the branch still checked out, both work as before.
+- **Undoing an operation leaves the entries of other branches in the list.** Every
+  newer entry used to go, whichever branch it belonged to.
 
 ## [6.0.4] - 2026-12-20
 

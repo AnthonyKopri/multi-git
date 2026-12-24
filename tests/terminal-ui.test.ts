@@ -237,6 +237,49 @@ describe('the terminal UI', () => {
     expect(git(repo, 'rev-parse', 'holiday-menu').trim()).toBe(tip);
     expect(git(repo, 'rev-parse', 'HEAD').trim()).toBe(main);
   });
+
+  it('restores the branch a point is about, and says beforehand what stays', async () => {
+    const repo = createRepoWithHistory();
+    const before = git(repo, 'rev-parse', 'HEAD').trim();
+    git(repo, 'checkout', '-q', '-b', 'side');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'work on side');
+    git(repo, 'checkout', '-q', 'main');
+    const headers = { 'Content-Type': 'application/json', 'x-repo-path': repo };
+    const merged = await fetch(`${origin}/api/git/merge`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ branch: 'side' })
+    });
+    expect(merged.ok).toBe(true);
+    git(repo, 'checkout', '-q', '-b', 'other');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'work on other');
+    const other = git(repo, 'rev-parse', 'HEAD').trim();
+    const journal = await fetch(`${origin}/api/git/recovery`, { headers });
+    const { points } = (await journal.json()) as { points: { id: string }[] };
+
+    const ui = await start(repo);
+    await ui.until((text) => text.includes('Working tree clean'), 'the changes list');
+    await ui.press(':');
+    await ui.until((text) => text.includes('Find an action'), 'the palette');
+    await ui.press('restore a saved ref');
+    await ui.until((text) => text.includes('› Restore a saved ref'), 'the match');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› Recovery point ID'), 'the form');
+    // Only the id: the branch is the one the point is about.
+    await ui.press('\r', points[0]?.id ?? 'no point', '\r', 'j', 'j');
+    await ui.until((text) => text.includes('› Review changes'), 'the way to the review');
+    await ui.press('\r');
+    const review = await ui.until((text) => text.includes('› Back — do not change anything'), 'the review');
+    expect(review).toMatch(new RegExp(`Move main from \\w{8} back to ${before.substring(0, 8)}\\?`));
+    expect(review).toContain('The branch you are on, other, and your files stay as they are.');
+
+    await ui.press('j');
+    await ui.until((text) => text.includes('› Confirm Restore a saved ref'), 'the confirmation');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('Moved main back to'), 'the result');
+    expect(git(repo, 'rev-parse', 'main').trim()).toBe(before);
+    expect(git(repo, 'rev-parse', 'HEAD').trim()).toBe(other);
+  });
 });
 
 describe('the action catalogue', () => {

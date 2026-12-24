@@ -137,6 +137,8 @@ export interface CheckpointEntry {
   id: string;
   label: string;
   head: string;
+  /** Full name of the branch it was recorded on. Null on a detached HEAD. */
+  headRef: string | null;
   createdAt: number;
 }
 
@@ -298,7 +300,12 @@ export interface TrashRestoreResponse extends Ok {
 }
 
 export interface UndoOperationResponse extends GitOutput {
+  /** Abbreviated name of the commit it went back to. */
   restoredHead: string;
+  /** Full name of what moved: the branch on record, or HEAD if there was none. */
+  ref: string;
+  /** What happened, as a sentence. */
+  label: string;
 }
 
 export interface ApplySshConfigResponse extends Ok {

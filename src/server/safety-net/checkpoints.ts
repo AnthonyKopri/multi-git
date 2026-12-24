@@ -13,6 +13,7 @@ import path from 'node:path';
 
 import { tryGitCommand } from '../git/run';
 import { removesRefs } from './bring-back';
+import { checkedOutBranch } from './move-back';
 import { captureRecoveryPoint } from './recovery';
 import type { RecoveryOperation } from '../../shared/recovery-types';
 
@@ -21,6 +22,8 @@ export interface Checkpoint {
   label: string;
   /** Full object name of HEAD before the operation. */
   head: string;
+  /** Branch HEAD was on, or null when it was detached. Undo moves this one only. */
+  headRef: string | null;
   createdAt: number;
 }
 
@@ -29,6 +32,7 @@ export interface ClientCheckpoint {
   id: string;
   label: string;
   head: string;
+  headRef: string | null;
   createdAt: number;
 }
 
@@ -77,8 +81,12 @@ export async function captureCheckpoint(
       return;
     }
 
+    // Without an answer it counts as detached, which is the safe side: undo then
+    // moves no branch at all.
+    const headRef = await checkedOutBranch(repoPath).catch(() => null);
+
     const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
-    stack.unshift({ id: newId(), label, head, createdAt: Date.now() });
+    stack.unshift({ id: newId(), label, head, headRef, createdAt: Date.now() });
     checkpointsByRepo.set(key(repoPath), stack.slice(0, MAX_CHECKPOINTS));
   }
 
@@ -103,6 +111,7 @@ export function listCheckpoints(repoPath: string): ClientCheckpoint[] {
     id: checkpoint.id,
     label: checkpoint.label,
     head: checkpoint.head.substring(0, 8),
+    headRef: checkpoint.headRef,
     createdAt: checkpoint.createdAt
   }));
 }
@@ -116,14 +125,21 @@ export function findCheckpoint(repoPath: string, checkpointId: string): Checkpoi
 }
 
 /**
- * Drops the used checkpoint and every checkpoint newer than it, since undoing
- * to an older state makes the intermediate ones meaningless.
+ * Drops the used checkpoint and every newer one of the same branch, since
+ * undoing to an older state makes the intermediate ones meaningless. What was
+ * done on another branch still stands, and so does its undo.
  */
 export function consumeCheckpoint(repoPath: string, checkpointId: string): void {
   const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
   const index = stack.findIndex((checkpoint) => checkpoint.id === checkpointId);
-  if (index >= 0) {
-    checkpointsByRepo.set(key(repoPath), stack.slice(index + 1));
+  const used = stack[index];
+  if (used) {
+    checkpointsByRepo.set(
+      key(repoPath),
+      stack.filter(
+        (checkpoint, position) => position > index || checkpoint.headRef !== used.headRef
+      )
+    );
   }
 }
 

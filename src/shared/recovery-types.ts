@@ -38,6 +38,11 @@ export interface RecoveryPoint {
   refs: Record<string, string>;
   /** Branch HEAD was on, or null when it was detached. */
   headRef: string | null;
+  /**
+   * The one ref the operation moved, when that was not what HEAD was on. Its
+   * position is in `refs`, and it is this one that restoring the point moves.
+   */
+  movedRef?: string;
   /** Object name of a stash commit this operation would otherwise lose. */
   stashRef?: string;
   createdAt: string;

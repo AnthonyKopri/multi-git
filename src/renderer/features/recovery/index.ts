@@ -25,6 +25,7 @@ import type {
   ReflogEntry,
   RemovedItem
 } from '../../../shared/recovery-types';
+import { restoreQuestion, shortRef } from '../../../shared/move-back';
 import { focusFirst } from '../../ui/focus';
 
 let ui: Elements;
@@ -44,11 +45,6 @@ export function initRecovery(elements: Elements, onChanged: () => Promise<void>)
 
 function shortOid(oid: string): string {
   return oid.substring(0, 8);
-}
-
-/** `refs/heads/main` reads better as `main` in a list. */
-function shortRef(ref: string): string {
-  return ref.replace(/^refs\/(heads|remotes|tags)\//, '');
 }
 
 function actionButton(
@@ -112,25 +108,37 @@ function forgetButton(): HTMLButtonElement {
   return actionButton('forget', 'delete', 'Remove this point from the journal');
 }
 
-/** A point whose operation moved the branch, so its way back moves it again. */
+/** What restoring this point moves, and where that was at the time. */
+function recordedPosition(point: ListedRecoveryPoint): { ref: string; oid: string } {
+  const ref = point.movedRef ?? point.headRef ?? 'HEAD';
+  return { ref, oid: point.refs[ref] ?? point.refs['HEAD'] ?? '' };
+}
+
+/** A point whose operation moved a branch, so its way back moves it again. */
 function buildMovedRow(point: ListedRecoveryPoint): HTMLLIElement {
   const refNames = Object.keys(point.refs).filter((ref) => ref !== 'HEAD');
   const head = point.refs['HEAD'] ?? '';
+  const { ref, oid } = recordedPosition(point);
 
   return buildRow({
     data: { pointId: point.id },
     label: point.label,
     meta: [
       recordedWhen(point),
-      head === '' ? '' : `HEAD ${shortOid(head)}`,
-      point.headRef === null ? 'detached' : shortRef(point.headRef),
-      refNames.length > 0 ? `also ${refNames.map(shortRef).join(', ')}` : '',
+      // It left HEAD alone, so the branch it did move is all there is to say.
+      ...(point.movedRef !== undefined
+        ? [`${shortRef(ref)} at ${shortOid(oid)}`]
+        : [
+            head === '' ? '' : `HEAD ${shortOid(head)}`,
+            point.headRef === null ? 'detached' : shortRef(point.headRef),
+            refNames.length > 0 ? `also ${refNames.map(shortRef).join(', ')}` : ''
+          ]),
       expiry(point)
     ],
     actions: [
-      actionButton('branch', 'alt_route', 'Create a branch at this position', { oid: head }),
-      actionButton('restore', 'restore', 'Reset this ref back to where it was'),
-      actionButton('copy', 'content_copy', 'Copy the equivalent git command', { oid: head }),
+      actionButton('branch', 'alt_route', 'Create a branch at this position', { oid }),
+      actionButton('restore', 'restore', `Put ${shortRef(ref)} back where it was`),
+      actionButton('copy', 'content_copy', 'Copy the equivalent git command', { oid }),
       forgetButton()
     ]
   });
@@ -542,20 +550,24 @@ function toggleItems(point: ListedRecoveryPoint, button: HTMLButtonElement): voi
 }
 
 async function restorePoint(point: ListedRecoveryPoint): Promise<void> {
-  const target = point.headRef ?? 'HEAD';
-  const oid = point.refs[target] ?? point.refs['HEAD'] ?? '';
-
-  const { confirmed } = await confirmDialog(
-    `Reset ${shortRef(target)} back to ${shortOid(oid)}?\n\nThis is a hard reset: anything committed since "${point.label}" goes with it. A new recovery point is recorded first.`,
-    { title: 'Restore ref', confirmLabel: 'Restore', danger: true }
-  );
-  if (!confirmed) {
-    return;
-  }
+  const { ref } = recordedPosition(point);
 
   try {
-    const result = await api.recoveryRestore(point.id, target);
-    showToast(`Restored ${shortRef(target)} to ${result.shortOid}.`, 'success');
+    // Asked of the server, because which branch is checked out, here and in
+    // other worktrees, can change without this window hearing of it.
+    const { plan } = await api.previewRestore(point.id, ref);
+    const { confirmed } = await confirmDialog(restoreQuestion(point.label, plan), {
+      title: 'Restore ref',
+      confirmLabel: 'Restore',
+      // Nothing is lost by creating a branch that is gone.
+      danger: plan.movesFiles || plan.from !== null
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    const result = await api.recoveryRestore(point.id, ref, !plan.movesFiles);
+    showToast(result.label, 'success');
     await refreshAll();
     await refreshRecovery();
   } catch (error) {

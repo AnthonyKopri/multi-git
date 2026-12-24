@@ -13,12 +13,14 @@ import fs from 'node:fs';
 
 import { fromAppRoot } from '../src/server/app-root';
 import type { ListedRecoveryPoint, RemovedItem } from '../src/shared/recovery-types';
+import type { MoveBackPlan } from '../src/shared/move-back';
 
 const endpoints = vi.hoisted(() => ({
   getRecovery: vi.fn(),
   bringBack: vi.fn(),
   recoveryBranch: vi.fn(async () => ({ success: true })),
-  recoveryRestore: vi.fn(async () => ({ success: true, shortOid: 'aaaaaaaa' })),
+  previewRestore: vi.fn(),
+  recoveryRestore: vi.fn(async () => ({ success: true, label: 'What the server did.' })),
   forgetRecoveryPoint: vi.fn()
 }));
 
@@ -410,9 +412,28 @@ describe('the row of several deleted branches', () => {
 });
 
 describe('the row of an operation that moved the branch', () => {
+  /** What the server says a restore would do. By default main is checked out. */
+  function restoreWould(now: Partial<MoveBackPlan> = {}): void {
+    endpoints.previewRestore.mockResolvedValue({
+      success: true,
+      label: 'Merge side',
+      plan: {
+        ref: 'refs/heads/main',
+        oid: MAIN,
+        from: MENU,
+        current: 'refs/heads/main',
+        movesFiles: true,
+        ...now
+      }
+    });
+  }
+
+  const merge = (): ListedRecoveryPoint => point({ operation: 'merge', label: 'Merge side' });
+
   it('keeps its reset, its warning and its commit', async () => {
     dialogs.promptDialog.mockResolvedValue('before-merge');
-    await mount(point({ operation: 'merge', label: 'Merge side' }));
+    restoreWould();
+    await mount(merge());
     expect(actionsOf()).toEqual(['branch', 'restore', 'copy', 'forget']);
 
     await click('restore');
@@ -423,12 +444,89 @@ describe('the row of an operation that moved the branch', () => {
       confirmLabel: 'Restore',
       danger: true
     });
-    expect(endpoints.recoveryRestore).toHaveBeenCalledExactlyOnceWith('point-1', 'refs/heads/main');
+    expect(endpoints.recoveryRestore).toHaveBeenCalledExactlyOnceWith(
+      'point-1',
+      'refs/heads/main',
+      false
+    );
     expect(endpoints.bringBack).not.toHaveBeenCalled();
+    expect(toast.showToast).toHaveBeenCalledWith('What the server did.', 'success');
 
     await click('branch');
     expect(endpoints.recoveryBranch).toHaveBeenCalledExactlyOnceWith(MAIN, 'before-merge');
     await click('copy');
     expect(writeText).toHaveBeenCalledExactlyOnceWith(`git branch recovered-aaaaaaaa ${MAIN}`);
+  });
+
+  it('says that only main moves while another branch is checked out', async () => {
+    restoreWould({ current: 'refs/heads/other', movesFiles: false });
+    await mount(merge());
+    await click('restore');
+
+    expect(asked()).toEqual({
+      title: 'Restore ref',
+      message:
+        'Move main from bbbbbbbb back to aaaaaaaa?\n\nAnything committed to main since "Merge side" comes off that branch. A new recovery point is recorded first.\n\nThe branch you are on, other, and your files stay as they are.',
+      confirmLabel: 'Restore',
+      danger: true
+    });
+    // The server is held to that: it refuses rather than touch the files.
+    expect(endpoints.recoveryRestore).toHaveBeenCalledExactlyOnceWith(
+      'point-1',
+      'refs/heads/main',
+      true
+    );
+  });
+
+  it('does not warn when main is gone and only has to be created again', async () => {
+    restoreWould({ current: null, from: null, movesFiles: false });
+    await mount(merge());
+    await click('restore');
+
+    expect(asked()).toMatchObject({
+      message:
+        'Create main again at aaaaaaaa?\n\nThat branch no longer exists. The commit you are on and your files stay as they are.',
+      danger: false
+    });
+  });
+
+  it('asks nothing when it cannot be done from here, and says why', async () => {
+    endpoints.previewRestore.mockRejectedValue(
+      new Error('main is checked out in another worktree, at D:\\work\\menu.')
+    );
+    await mount(merge());
+    await click('restore');
+
+    expect(dialogs.confirmDialog).not.toHaveBeenCalled();
+    expect(endpoints.recoveryRestore).not.toHaveBeenCalled();
+    expect(toast.showToast).toHaveBeenCalledWith(
+      'main is checked out in another worktree, at D:\\work\\menu.',
+      'error',
+      8000
+    );
+  });
+
+  it('is about the branch a restore moved, not the one that was checked out then', async () => {
+    dialogs.promptDialog.mockResolvedValue('merged-main');
+    restoreWould();
+    await mount(
+      point({
+        operation: 'restore',
+        label: 'Before restoring refs/heads/main to aaaaaaaa',
+        refs: { HEAD: CART, 'refs/heads/other': CART, 'refs/heads/main': MENU },
+        headRef: 'refs/heads/other',
+        movedRef: 'refs/heads/main'
+      })
+    );
+    expect(smallPrint()).toContain('main at bbbbbbbb');
+    expect(smallPrint()).not.toMatch(/cccccccc|other/);
+    expect(button('restore').title).toBe('Put main back where it was');
+
+    await click('restore');
+    expect(endpoints.previewRestore).toHaveBeenCalledExactlyOnceWith('point-1', 'refs/heads/main');
+    await click('branch');
+    expect(endpoints.recoveryBranch).toHaveBeenCalledExactlyOnceWith(MENU, 'merged-main');
+    await click('copy');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`git branch recovered-bbbbbbbb ${MENU}`);
   });
 });
