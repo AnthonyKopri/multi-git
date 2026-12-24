@@ -228,7 +228,7 @@ async function pruneRemote(): Promise<void> {
     }
 
     const { confirmed } = await confirmDialog(
-      `Remove ${preview.staleRefs.length} remote-tracking ${preview.staleRefs.length === 1 ? 'ref' : 'refs'} whose branches are gone from origin?\n\n${preview.staleRefs.join('\n')}\n\nLocal branches are not touched.`,
+      `Remove ${preview.staleRefs.length} remote-tracking ${preview.staleRefs.length === 1 ? 'ref' : 'refs'} whose branches are gone from origin?\n\n${preview.staleRefs.join('\n')}\n\nLocal branches are not touched. A recovery point is recorded first, so Safety Net can bring each one back as a local branch.`,
       { title: 'Prune origin', confirmLabel: 'Prune' }
     );
     if (!confirmed) {
