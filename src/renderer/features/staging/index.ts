@@ -23,7 +23,7 @@ import {
   normalizeCommitType
 } from '../../../shared/commit-types';
 import { buildDiffPickerRow, buildFileRow, diffEntriesFor, findDiffEntry, renderRows } from './file-list';
-import { applyProfileIdentity, getAccountMismatch } from '../accounts/identity';
+import { applyProfileIdentity, getIdentityMismatch } from '../accounts/identity';
 import * as signing from '../signing';
 import { el } from '../../dom/create';
 
@@ -455,8 +455,8 @@ export async function onAmendToggle(): Promise<void> {
  * offers to fix it. Returns false when the user backs out.
  */
 async function confirmIdentityForCommit(): Promise<boolean> {
-  const mismatch = getAccountMismatch();
-  if (mismatch?.type !== 'identity') {
+  const mismatch = getIdentityMismatch();
+  if (!mismatch) {
     return true;
   }
 
