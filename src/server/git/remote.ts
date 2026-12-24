@@ -58,6 +58,59 @@ export function getToggledRemoteUrl(remoteUrl: string | null | undefined): strin
   return null;
 }
 
+/** What stands between a scheme and a path when it is only a host and a port. */
+const HOST = /^(?:\[[0-9a-f:.]+\]|[^:[\]]*)(?::\d*)?$/i;
+
+/**
+ * What is neither a path nor `git@host:owner/repo`, although it is not written
+ * as an address with a scheme either. A mistyped one still has its token in it.
+ */
+const MISTYPED = /^(?!file:).*:\/\/|^\s*(?:https?|ftps?):|^[^/\\]*:[^/\\]*@/is;
+
+/**
+ * An address without the sign-in that can be written into it, for anywhere an
+ * address is kept or shown after its remote has gone.
+ *
+ * `https://name:token@host/…` is how a token ends up in a repository's config,
+ * and some hosts take the token in the place of the name. Over HTTP all of that
+ * goes, and so does a query, which can carry one too. Elsewhere the name is
+ * part of the address, as in `ssh://git@host/…`, and only a password goes.
+ *
+ * Null when it is not clear where the sign-in ends. A `/` or an `@` in a token
+ * has to be escaped, and where it was not, the rest of the token looks like a
+ * host or a path.
+ */
+export function withoutSignIn(remoteUrl: string): string | null {
+  // `gcrypt::ssh://…`: what follows the name of a remote helper is an address.
+  const helper = /^[\w+.-]+::/.exec(remoteUrl)?.[0];
+  if (helper !== undefined) {
+    const address = withoutSignIn(remoteUrl.slice(helper.length));
+    return address === null ? null : `${helper}${address}`;
+  }
+
+  const parts = /^(?!file:)([a-z][a-z0-9+.-]*):\/\/([^/?#]*)(.*)$/is.exec(remoteUrl);
+  if (!parts) {
+    return MISTYPED.test(remoteUrl) ? null : remoteUrl;
+  }
+
+  const [, scheme = '', authority = '', path = ''] = parts;
+  const at = authority.lastIndexOf('@');
+  const host = authority.slice(at + 1);
+  // An `@` can belong to the path, as in `/~shop/web@2.git`. After a colon it
+  // can also end a sign-in, such as the one of a second address in there.
+  const isInPath = at === -1 && path.startsWith('/') && !/:.*@/s.test(`${host}${path}`);
+
+  if (!HOST.test(host) || (path.includes('@') && !isInPath)) {
+    return null;
+  }
+  if (/^(?:https?|ftps?)$/i.test(scheme)) {
+    return `${scheme}://${host}${path.replace(/[?#].*$/s, '')}`;
+  }
+
+  const [name = ''] = authority.slice(0, Math.max(at, 0)).split(':');
+  return `${scheme}://${name === '' ? '' : `${name}@`}${host}${path}`;
+}
+
 /** The `owner` of `owner/repo`, when the remote is one this app understands. */
 export function ownerFromRemote(remoteUrl: string | null | undefined): string | null {
   const owner = parseRemoteUrl(remoteUrl)?.repoPath?.split('/')[0]?.trim();

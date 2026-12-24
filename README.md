@@ -463,13 +463,44 @@ inside the repository's own `.git`, so it survives restarting the app. The
 recovery browser shows those points beside Git's own reflog, which covers
 everything that happened outside Multi-Git too.
 
-From both Recovery Points and reflog you can create a branch at a recorded position, which recovers
-work without moving anything you are standing on, or copy the equivalent Git
-command. A Recovery Point also offers **Restore**, which hard-resets the branch
-recorded by that point and says so; reflog rows stay read-only. Restoring records
-a recovery point of its own, so undoing an undo works. Points expire
-after 14 days by default, and expiry is frozen entirely while a merge or rebase
-is unfinished.
+A reflog row, or a Recovery Point that is about a commit, lets you create a branch
+there, which recovers work without moving anything you are standing on, or copy
+the equivalent Git command. What else a Recovery Point offers depends on what the
+operation did:
+
+- **Bring back** is for something that was removed. It only ever adds: the branch
+  you are on and your files stay as they are, and anything that has taken the
+  name since is left alone.
+  - A deleted **branch** is created again under its own name, at the commit it
+    had. Branches deleted together come back together or one at a time. If a
+    branch with that name exists again, Multi-Git says so and offers to bring the
+    old one back under another name.
+  - A dropped **stash** goes back on top of the stash list and is not applied. The
+    uncommitted work of a removed worktree comes back the same way.
+  - A **remote branch that was pruned** is listed by name, such as
+    `origin/topic`, and comes back as the local branch `topic`. A
+    remote-tracking branch would only be pruned again.
+  - A **removed remote** is added again with its settings and its remote-tracking
+    branches, and the local branches that followed it do so again. Nothing is
+    downloaded or sent. A sign-in or a token in its address is never saved, nor is
+    a setting that can hold a password or a command, such as a proxy, and
+    Multi-Git says what was left out before it adds the remote.
+- **Restore** is for an operation that moved the branch you were on, such as a
+  merge, a rebase or a reset. It hard-resets the branch recorded by that point
+  and says so. Restoring records a recovery point of its own, so undoing an undo
+  works.
+- **Another part of the app** has the way back for the rest, and the row leads
+  there. A deinitialized submodule is checked out again in **Repository →
+  Submodules**. The files of a bulk discard are in **Recently Discarded** for as
+  long as it keeps them. A remote removed by a version that did not record its
+  address has to be added again in **Repository → Remotes**.
+
+Reflog rows stay read-only. Points expire after 14 days by default, and expiry
+is frozen entirely while a merge or rebase is unfinished. A point remembers
+where a commit was and does not keep a copy of it, so an old branch or stash can
+be cleaned up by Git before its point expires; the row then says so. A branch
+comes back without its upstream setting, which Git discards when it deletes one.
+A deletion that Git refuses leaves no point.
 
 **Recently Discarded** stores a copy of file contents before per-file or bulk discard. Copies:
 
@@ -581,7 +612,7 @@ The **Worktrees** section in the sidebar lists every worktree of the open reposi
 - **Lock** with an optional reason, so Git refuses to prune or remove it — for a worktree on a removable drive, for instance. The reason is shown wherever the lock gets in the way.
 - **Move** a worktree, or **Repair links** after folders were moved outside Multi-Git.
 - **Prune preview** lists the worktrees Git would forget because their folders are gone. Looking never removes anything.
-- **Remove** refuses a worktree that is dirty or locked. Removing one with uncommitted changes anyway requires typing its folder name. Multi-Git snapshots tracked staged and unstaged work into the shared object store first, but Git cannot make that snapshot from untracked-only files; the confirmation warns that untracked files are not recoverable after forced removal.
+- **Remove** refuses a worktree that is dirty or locked. Removing one with uncommitted changes anyway requires typing its folder name. Multi-Git snapshots tracked staged and unstaged work into the shared object store first, and Safety Net can bring that snapshot back as a stash. Git cannot make one from untracked-only files; the confirmation warns that untracked files are not recoverable after forced removal.
 
 One account per repository family: a repository and its worktrees share one `.git/config`, so they share one SSH identity. Choosing an account in any worktree sets it for all of them, which is what Git will actually do.
 
@@ -641,7 +672,7 @@ The task is stored in `~/.multi-git-client-config.json`, cut to 4,000 characters
 
 The **Repository** button in the top toolbar opens one window holding the tools that act on the repository as a whole: **Remotes**, **Submodules**, **LFS**, **Patches**, **Bisect**, **Notes**, **Maintenance** and **Tools**. The sidebar keeps a short summary of the first three and jumps straight to the right tab.
 
-**Remotes** shows more than a URL, because a remote is more than one. Fetch and push URLs are separate rows — a push URL that differs is the fork workflow, reading from upstream and writing to your own. Refspecs are shown rather than assumed, and prune says whether it was set on this remote or inherited from `fetch.prune`. **Test** reaches the remote with the account this repository uses and tells you whether a failure was the network or the key. Removing a remote or pruning its stale branches saves a recovery point first: a remote-tracking ref is the only local record that a branch existed once its remote is gone.
+**Remotes** shows more than a URL, because a remote is more than one. Fetch and push URLs are separate rows — a push URL that differs is the fork workflow, reading from upstream and writing to your own. Refspecs are shown rather than assumed, and prune says whether it was set on this remote or inherited from `fetch.prune`. **Test** reaches the remote with the account this repository uses and tells you whether a failure was the network or the key. Removing a remote or pruning its stale branches saves a recovery point first: a remote-tracking ref is the only local record that a branch existed once its remote is gone. [Safety Net](#safety-net) can then add the remote again with its branches and settings, without any sign-in that was part of its address, and bring a pruned branch back as a local one.
 
 **Submodules** keeps two commits apart, because conflating them is what makes submodule tools dangerous. The superproject records which commit a submodule *should* be at; the submodule's working tree is at whatever you left it at. A row says which of the two is out of step rather than showing one "out of date" badge that could mean either. **Update** moves the working tree to the pinned commit — it does not change what is pinned. **Deinitialize** removes the checked-out working tree but leaves the `.gitmodules` declaration in place; uncommitted submodule contents cannot be recovered. Each submodule is acted on separately, so one whose remote is down does not hide the nine that worked.
 
@@ -905,6 +936,14 @@ curl http://localhost:3000/api/app-info
 curl -H "x-repo-path: /path/to/repository" \
   http://localhost:3000/api/git/recovery
 
+# Bring back a branch that one of those points saw deleted. Leave "branches" out
+# to bring back everything the point's operation removed: a stash included, and a
+# removed remote as a remote, with its branches.
+curl -X POST http://localhost:3000/api/git/recovery/bring-back \
+  -H "Content-Type: application/json" \
+  -H "x-repo-path: /path/to/repository" \
+  -d '{"pointId":"<id from that list>","branches":["holiday-menu"]}'
+
 # Search commits
 curl -H "x-repo-path: /path/to/repository" \
   "http://localhost:3000/api/git/search/commits?query=fix&author=jane&limit=20"
@@ -1010,7 +1049,7 @@ PORT=3001 npm start
 
 ### A risky action needs to be undone
 
-First check **Safety Net**. Checkpoint undo is available only during the current app/backend session, durable recovery points normally remain for 14 days, Git's reflog covers ref movement from inside and outside Multi-Git, and discarded file copies last up to 24 hours. If none contains what you need, use your backup before making more changes.
+First check **Safety Net**. Checkpoint undo is available only during the current app/backend session, durable recovery points normally remain for 14 days and can bring back a deleted branch, a dropped stash or a removed remote, Git's reflog covers ref movement from inside and outside Multi-Git, and discarded file copies last up to 24 hours. If none contains what you need, use your backup before making more changes.
 
 ### Build output is large
 

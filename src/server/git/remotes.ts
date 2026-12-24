@@ -118,10 +118,13 @@ function refspecArg(value: unknown, label = 'Refspec'): string {
 // ---------- reading ----------
 
 /** Every value of each setting, in the order git reads them. */
-type RemoteConfig = Map<string, (string | null)[]>;
+export type RemoteConfig = Map<string, (string | null)[]>;
 
 /**
  * Every `remote.*` and `fetch.prune` setting, as key/value pairs.
+ *
+ * `pattern` asks for other keys, and `local` for the ones in the repository's
+ * own file, which are the only ones that go when a remote is removed.
  *
  * `--get-regexp` with `-z` gives one NUL-terminated record per key, where the
  * key and value are separated by the first newline. That is the only form that
@@ -132,12 +135,16 @@ type RemoteConfig = Map<string, (string | null)[]>;
  * sensitive: `Fork` and `fork` are two remotes. A key written with no `=` is
  * null, which git reads as true.
  */
-async function readRemoteConfig(repoPath: string): Promise<RemoteConfig> {
+export async function readRemoteConfig(
+  repoPath: string,
+  options: { pattern?: string; local?: boolean } = {}
+): Promise<RemoteConfig> {
   const result = await tryGitCommand(repoPath, [
     'config',
+    ...(options.local === true ? ['--local'] : []),
     '--get-regexp',
     '-z',
-    '^(remote\\.|fetch\\.prune)'
+    options.pattern ?? '^(remote\\.|fetch\\.prune)'
   ]);
 
   const entries: RemoteConfig = new Map();
@@ -232,7 +239,7 @@ export async function findRemote(repoPath: string, name: string): Promise<Remote
   return remotes.find((remote) => remote.name === name) ?? null;
 }
 
-async function requireRemote(repoPath: string, name: unknown): Promise<RemoteInfo> {
+export async function requireRemote(repoPath: string, name: unknown): Promise<RemoteInfo> {
   const validated = remoteNameArg(name);
   const remote = await findRemote(repoPath, validated);
 

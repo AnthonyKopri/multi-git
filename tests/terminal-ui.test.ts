@@ -188,6 +188,95 @@ describe('the terminal UI', () => {
     const help = await ui.until((text) => text.includes('Keyboard help'), 'help');
     expect(help).toContain('Space f  fetch');
   });
+
+  it('brings a deleted branch back from its recovery point, without retyping the id', async () => {
+    const repo = createRepoWithHistory();
+    git(repo, 'checkout', '-q', '-b', 'holiday-menu');
+    fs.writeFileSync(path.join(repo, 'menu.txt'), 'pie\n');
+    git(repo, 'add', 'menu.txt');
+    git(repo, 'commit', '-q', '-m', 'holiday menu');
+    const tip = git(repo, 'rev-parse', 'HEAD').trim();
+    git(repo, 'checkout', '-q', 'main');
+    const main = git(repo, 'rev-parse', 'HEAD').trim();
+    const deleted = await fetch(`${origin}/api/git/delete-branch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-repo-path': repo },
+      body: JSON.stringify({ branch: 'holiday-menu', force: true })
+    });
+    expect(deleted.ok).toBe(true);
+
+    const ui = await start(repo);
+    // The first list replaces whatever is on screen when it arrives.
+    await ui.until((text) => text.includes('Working tree clean'), 'the changes list');
+    await ui.press(':');
+    await ui.until((text) => text.includes('Find an action'), 'the palette');
+    await ui.press('recover');
+    await ui.until((text) => text.includes('› Safety Net and recovery'), 'the match');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› Delete branch holiday-menu'), 'the recovery points');
+
+    // The point's own facts, which the other recovery actions ask for, and
+    // first of all the way back.
+    await ui.press('\r');
+    const opened = await ui.until((text) => text.includes('operation: branch-delete'), 'the point');
+    expect(opened).toContain('› Bring back deleted branches, a stash or a remote');
+    const id = /\bid: (\S+)/.exec(opened)?.[1] ?? 'no id on the screen';
+
+    await ui.press('\r');
+    await ui.until((text) => text.includes(`Recovery point ID: ${id}`), 'the form, filled in');
+    await ui.press('j', 'j');
+    await ui.until((text) => text.includes('› Review changes'), 'the way to the review');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› Back — do not change anything'), 'the review');
+    expect(git(repo, 'branch', '--list', 'holiday-menu')).toBe('');
+
+    await ui.press('j');
+    await ui.until((text) => text.includes('› Confirm Bring back'), 'the confirmation');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('Brought back holiday-menu at'), 'the result');
+    expect(git(repo, 'rev-parse', 'holiday-menu').trim()).toBe(tip);
+    expect(git(repo, 'rev-parse', 'HEAD').trim()).toBe(main);
+  });
+
+  it('leads from a recovery point to whatever has the way back', async () => {
+    const repo = repoWithChange();
+    git(repo, 'remote', 'add', 'origin', 'https://example.com/shop/web.git');
+    for (const [method, url, body] of [
+      ['DELETE', '/api/remotes', { name: 'origin' }],
+      ['POST', '/api/git/discard-all', { deleteUntracked: true }]
+    ] as const) {
+      const response = await fetch(`${origin}${url}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'x-repo-path': repo },
+        body: JSON.stringify(body)
+      });
+      expect(response.ok).toBe(true);
+    }
+
+    const ui = await start(repo);
+    await ui.until((text) => text.includes('Working tree clean'), 'the changes list');
+    await ui.press(':');
+    await ui.until((text) => text.includes('Find an action'), 'the palette');
+    await ui.press('recover');
+    await ui.until((text) => text.includes('› Safety Net and recovery'), 'the match');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› Discard all working-tree changes'), 'the points');
+
+    // The files are in another list, and this is the way to it.
+    await ui.press('\r');
+    const discard = await ui.until((text) => text.includes('operation: discard-all'), 'the discard');
+    expect(discard).toContain('› Discarded files');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› change.txt'), 'the copy of the file');
+
+    await ui.press('\x1b');
+    await ui.until((text) => text.includes('operation: discard-all'), 'the discard again');
+    await ui.press('\x1b');
+    await ui.until((text) => text.includes('Removed remote origin'), 'the points again');
+    await ui.press('j', '\r');
+    const removed = await ui.until((text) => text.includes('operation: remote-remove'), 'the remote');
+    expect(removed).toContain('› Bring back deleted branches, a stash or a remote');
+  });
 });
 
 describe('the action catalogue', () => {

@@ -12,6 +12,44 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Fixed
+
+- **Safety Net brings back deleted branches and dropped stashes.** Both were
+  recorded, but nothing in the Recovery window returned them. "Restore" reset
+  the branch you were on instead, which took newer commits off it, and "Create a
+  branch" and "Copy the equivalent git command" used that branch's commit rather
+  than the deleted one's. These rows now offer **Bring back**. A branch is
+  created again under its own name at the commit it had, branches deleted
+  together come back together or one at a time, and a stash goes back into the
+  list. The branch you are on and your files stay as they are, and a branch that
+  has taken the name since is never overwritten. Recovery points recorded by
+  earlier versions work too, and the terminal edition has the same action. The
+  questions asked before dropping a stash or force-deleting a branch no longer
+  say that the work is lost for good.
+- **Undoable Operations no longer lists deleted branches and dropped stashes.**
+  Undoing one there was the same reset, and returned nothing.
+- **Deleting a branch or dropping a stash is recorded on a new branch without
+  commits too.** Nothing was saved there before.
+- **Safety Net brings back removed remotes and pruned branches.** Both offered
+  the same reset as deleted branches did. A pruned branch is now listed by name
+  and comes back as a local branch, because a remote-tracking one would only be
+  pruned again. Removing a remote now records its address, its settings and its
+  remote-tracking branches, and **Bring back** adds all of that again and has the
+  local branches that followed it follow it again. A sign-in or a token in the
+  address is never written down, and the question before it is added says so.
+  Branches pruned by earlier versions come back too. Those versions did not
+  record a removed remote's address, so its row leads to Repository → Remotes.
+- **Safety Net no longer offers a reset after a submodule was deinitialized or
+  all changes were discarded.** It returned nothing there either, and took newer
+  commits off the branch. These rows now lead to what does bring the work back:
+  Repository → Submodules, and Recently Discarded while it still has the files.
+- **Undoable Operations no longer lists removed remotes, pruned branches,
+  submodules or bulk discards** either, for the same reason.
+- **Deleting an unmerged branch leaves one recovery point instead of two.** Git
+  refuses at first, and that refusal was recorded as a deletion. A submodule that
+  is not deinitialized because it has changes, a prune that finds nothing stale
+  and a remote that does not exist no longer leave a point either.
+
 ## [6.0.4] - 2026-12-20
 
 ### Changed

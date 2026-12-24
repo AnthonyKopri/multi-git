@@ -63,6 +63,12 @@ const planRows = (plan: RebasePlan): Row[] => [
     data: 'Replay commits using the plan above. Confirmation follows.'
   }
 ];
+/** Where a recovery point leads when another part of the app has the way back. */
+const WAYS_BACK: Record<string, { action: string; data?: Data }> = {
+  remotes: { action: 'remote-add' },
+  submodules: { action: 'submodule-update', data: { init: 'true' } },
+  'recently-discarded': { action: 'trash' }
+};
 interface Preferences {
   theme: string;
   ascii: boolean;
@@ -893,6 +899,33 @@ export function Terminal({
     }
     if (view.kind === 'worktrees' && record(row.data)['path']) {
       setRepo(String(record(row.data)['path']));
+      return;
+    }
+    if (view.kind === 'recovery') {
+      // Without `removed`, whose items would be listed in place of the point's
+      // own id, commits and expiry.
+      const { removed, ...point } = record(row.data);
+      const gone =
+        point['remoteState'] === 'gone' ||
+        (Array.isArray(removed) && removed.some((item) => record(item)['state'] === 'gone'));
+      const elsewhere = WAYS_BACK[String(point['wayBack'])];
+      const waysBack = [
+        // The form takes the id from this row, so nobody has to retype it.
+        ...(gone ? [{ action: 'recover-deleted', data: { pointId: point['id'] } }] : []),
+        ...(elsewhere ? [elsewhere] : [])
+      ];
+      pushView({
+        title: row.label,
+        kind: 'detail',
+        rows: [
+          ...waysBack.map(({ action: id, data }) => {
+            const action = actions.find((a) => a.id === id)!;
+            return { id, label: action.title, data, action };
+          }),
+          ...resultRows(point)
+        ],
+        details: row.data
+      });
       return;
     }
     if (view.kind === 'rebase-plan' && view.plan) {

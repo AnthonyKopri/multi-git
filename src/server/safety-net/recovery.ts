@@ -19,7 +19,11 @@ import path from 'node:path';
 import { writeJsonAtomic } from '../fs/atomic';
 import { tryGitCommand } from '../git/run';
 import { readConfig } from '../config/store';
-import type { RecoveryOperation, RecoveryPoint } from '../../shared/recovery-types';
+import type {
+  RecordedRemote,
+  RecoveryOperation,
+  RecoveryPoint
+} from '../../shared/recovery-types';
 import { reportServerProblem } from '../logs';
 
 /** Default retention. Long enough to cover a weekend and a Monday morning. */
@@ -117,8 +121,15 @@ export interface CaptureInput {
   label: string;
   /** Extra refs the operation could move, beyond HEAD and the current branch. */
   refs?: readonly string[];
+  /**
+   * More of them, by full name and with the commit each one is at. For a set
+   * that was read in one go, because `refs` costs a git process for each.
+   */
+  knownRefs?: Readonly<Record<string, string>>;
   /** A stash commit the operation would otherwise drop. */
   stashRef?: string;
+  /** The remote it removes, or whose branches it prunes. */
+  remote?: RecordedRemote;
   retentionDays?: number;
 }
 
@@ -129,7 +140,8 @@ export interface CaptureInput {
  * be written is worth a warning, not a refusal to do what the user asked. It
  * returns the point so a caller can mention it, and null when there was
  * nothing to record — a repository with no commits has no position to return
- * to.
+ * to. A new branch without commits has none either, but another branch deleted
+ * from there does, so what the caller names is recorded all the same.
  */
 export async function captureRecoveryPoint(
   repoPath: string,
@@ -138,16 +150,12 @@ export async function captureRecoveryPoint(
   try {
     const head = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
     const headOid = head?.stdout.trim();
-    if (!headOid) {
-      return null;
-    }
-
-    const refs: Record<string, string> = { HEAD: headOid };
+    const refs: Record<string, string> = headOid ? { HEAD: headOid } : {};
 
     // symbolic-ref fails on a detached HEAD, which is a state and not an error.
     const symbolic = await tryGitCommand(repoPath, ['symbolic-ref', '--quiet', 'HEAD']);
     const headRef = symbolic?.stdout.trim() || null;
-    if (headRef) {
+    if (headRef && headOid) {
       refs[headRef] = headOid;
     }
 
@@ -157,6 +165,11 @@ export async function captureRecoveryPoint(
       if (oid) {
         refs[ref] = oid;
       }
+    }
+    Object.assign(refs, input.knownRefs);
+
+    if (Object.keys(refs).length === 0 && !input.stashRef && !input.remote) {
+      return null;
     }
 
     const retention = input.retentionDays ?? retentionDays();
@@ -174,6 +187,9 @@ export async function captureRecoveryPoint(
 
     if (input.stashRef !== undefined && input.stashRef !== '') {
       point.stashRef = input.stashRef;
+    }
+    if (input.remote !== undefined) {
+      point.remote = input.remote;
     }
 
     const file = await journalPath(repoPath);

@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { refArg } from '../git/args';
 import { withRepoLock } from '../git/lock';
 import { GitError, runGitCommand, tryGitCommand } from '../git/run';
+import { forgetRefusedDeletion } from '../safety-net/bring-back';
 import { captureCheckpoint } from '../safety-net/checkpoints';
 import type { RecoveryOperation } from '../../shared/recovery-types';
 import { requireRepoPath } from '../middleware/repo-path';
@@ -112,7 +113,7 @@ branchesRouter.post(
     // The branch's own tip is recorded, not just HEAD: deleting a branch you
     // are not standing on moves nothing else, so without this the journal
     // would have no way back to it.
-    await captureCheckpoint(repoPath, `Delete branch ${safeBranch}`, {
+    const point = await captureCheckpoint(repoPath, `Delete branch ${safeBranch}`, {
       operation: 'branch-delete',
       refs: [`refs/heads/${safeBranch}`]
     });
@@ -123,6 +124,7 @@ branchesRouter.post(
       );
       res.json({ success: true, stdout, stderr });
     } catch (error) {
+      await forgetRefusedDeletion(repoPath, point, [safeBranch]);
       const errorText =
         error instanceof GitError ? error.displayMessage : 'Error deleting branch';
 

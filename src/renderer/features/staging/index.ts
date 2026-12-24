@@ -239,8 +239,8 @@ export async function discardAllChanges(): Promise<void> {
   // their work was gone for good.
   const { confirmed, checked } = await confirmDialog(
     'Discard ALL unstaged changes in tracked files?' +
-      '\n\nA copy of each affected file goes to Safety Net first, and a recovery point records where HEAD was.' +
-      ' Safety Net holds the 30 most recent files for 24 hours.',
+      '\n\nA copy of each affected file goes to Safety Net → Recently Discarded first.' +
+      ' It holds the 30 most recent files for 24 hours.',
     {
       title: 'Discard all changes',
       confirmLabel: 'Discard All',
