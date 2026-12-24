@@ -216,9 +216,14 @@ recoveryRouter.delete(
     const repoPath = req.repoPath as string;
     const { id } = (req.body ?? {}) as { id?: unknown };
 
-    const removed = await forgetRecoveryPoint(repoPath, String(id));
-    if (!removed) {
+    const result = await forgetRecoveryPoint(repoPath, String(id));
+    if (result.outcome === 'missing') {
       throw new HttpError('That recovery point is no longer in the journal.', 404);
+    }
+    if (result.outcome === 'refused') {
+      throw new HttpError(
+        `The recovery point was not removed, because Git did not let go of its commits: ${result.reason}`
+      );
     }
 
     res.json({ success: true });

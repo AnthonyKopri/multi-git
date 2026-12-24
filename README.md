@@ -479,10 +479,25 @@ command. What else a Recovery Point offers depends on what the operation did:
   undoing an undo works.
 
 Reflog rows stay read-only. Points expire after 14 days by default, and expiry
-is frozen entirely while a merge or rebase is unfinished. A point remembers
-where a commit was and does not keep a copy of it, so an old branch or stash can
-be cleaned up by Git before its point expires; the row then says so. A branch
-comes back without its upstream setting, which Git discards when it deletes one.
+is frozen entirely while a merge or rebase is unfinished. Git's own clean-up
+leaves the commits a point names alone for as long as the point lasts, however
+old they are. A point lasts until it expires, until you remove it from the
+journal, or until 100 newer ones have pushed it out. After that Git can delete
+the commits. Until then they use disk space. A branch comes back without its
+upstream setting, which Git discards when it deletes one.
+
+What keeps the commits is a small private reflog for each point, on a ref named
+`MULTI_GIT_RECOVERY_…_HEAD` in the repository's own `.git`. It does not show up
+in the history, in search, in the branch lists or in `git log --all`, and no push
+sends it. Commands that look for lost work, such as `git log --reflog` and
+`git fsck`, do find the commits. Two things to know:
+
+- To get rid of something for good, such as a password that was committed by
+  mistake, remove the points that name it as well. The command
+  `git reflog expire --expire=now --all` clears them like every other reflog,
+  but it also empties your stash list.
+- Files stored with Git LFS are not covered. `git lfs prune` can delete the files
+  of a deleted branch while its point still lasts.
 
 **Recently Discarded** stores a copy of file contents before per-file or bulk discard. Copies:
 
@@ -687,7 +702,7 @@ On Windows, the same tab can add **Open in Multi-Git** to the File Explorer righ
 - **Look and layout** — the Dark, Light or System theme, **Simple mode**, and a button that opens the first-run guide again.
 - **Syncing** — auto-pull, and whether Multi-Git keeps its managed block in `~/.ssh/config`. Turning the second off still asks whether to remove the block it already wrote.
 - **What counts as a stale branch** — the same control the Maintenance tab shows, because it is the same setting; changing it in either place changes it in both.
-- **Safety Net** — how many days a recovery point is kept. 0 keeps them until you remove them by hand, and an empty box changes nothing rather than being read as 0.
+- **Safety Net** — how many days a recovery point is kept, together with the commits it names. 0 keeps them until you remove them by hand, and an empty box changes nothing rather than being read as 0.
 - **Worktrees and agents** — the folder new worktrees are suggested in. Whether the task you give each agent is kept with the launch, which is what lets the Agents panel show it; turned off, launch history keeps the command and the folder, and nothing else.
 - **Application** — window restoration, the GitHub update check, and a **Check now** button for asking on demand.
 - **Integrations** — check whether Git and GitHub CLI are ready. When GitHub CLI is missing, install it from the desktop app where supported or open its official installation page.
@@ -746,6 +761,9 @@ The interface's fonts and icons ship inside the app and are not fetched from any
                                   commands, LFS/Explorer integration, and open windows
 ~/.multi-git-client-secrets.json  encrypted passphrases, if the vault is used
 <repository>/.git/multi-git/      the durable recovery journal
+<repository>/.git/MULTI_GIT_RECOVERY_*
+                                  one per recovery point, with a log of the same
+                                  name in .git/logs: they keep its commits
 <temporary directory>/multi-git-trash/  short-lived discarded-file snapshots
 browser localStorage              pane sizes and collapsed pane/section state
 ```

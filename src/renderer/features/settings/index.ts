@@ -436,7 +436,7 @@ function buildSafetyNet(current: AppSettings): HTMLElement {
     settingGroup([
       field(
         'Keep recovery points for',
-        'Days before a recovery point expires. 0 keeps them until you remove them by hand. Nothing expires while an operation is unfinished.',
+        'Days before a recovery point expires. The commits it names stay on disk until then. 0 keeps them until you remove the point by hand. Nothing expires while an operation is unfinished.',
         retention === undefined ? '' : String(retention),
         { type: 'number', min: '0', max: '3650', placeholder: '14' },
         (value) => {

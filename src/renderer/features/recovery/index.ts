@@ -611,11 +611,43 @@ async function copyCommand(command: string): Promise<void> {
   }
 }
 
+/**
+ * What removing a point does to the commits it has been keeping.
+ *
+ * Someone may be removing it to be rid of them. So it says when another point
+ * keeps the same commit, which two attempts to delete one branch are enough for.
+ */
+function forgetMessage(point: ListedRecoveryPoint): string {
+  // What the row is about. The branch that was checked out during a deletion is
+  // on record too, but it is not what anyone wants gone.
+  const own = new Set(point.removed?.map((item) => item.oid) ?? Object.values(point.refs));
+  const sharing = points.filter(
+    (other) =>
+      other !== point &&
+      [...Object.values(other.refs), other.stashRef ?? ''].some((oid) => own.has(oid))
+  ).length;
+
+  const paragraphs = [
+    `Remove "${point.label}" from the recovery journal?`,
+    'Safety Net then stops keeping the commits it names, and Git can delete them in a later clean-up. After that they cannot be brought back. Commits that a branch, a tag, a stash or another recovery point still uses stay.'
+  ];
+  if (sharing > 0) {
+    paragraphs.push(
+      [
+        sharing === 1 ? 'Another recovery point keeps' : `${sharing} other recovery points keep`,
+        own.size === 1 ? 'the same commit.' : 'some of the same commits.'
+      ].join(' ')
+    );
+  }
+  return paragraphs.join('\n\n');
+}
+
 async function forgetPoint(point: ListedRecoveryPoint): Promise<void> {
-  const { confirmed } = await confirmDialog(
-    `Remove "${point.label}" from the recovery journal?\n\nThe commits it names stay in the repository; only this entry goes.`,
-    { title: 'Forget recovery point', confirmLabel: 'Forget' }
-  );
+  const { confirmed } = await confirmDialog(forgetMessage(point), {
+    title: 'Forget recovery point',
+    confirmLabel: 'Forget',
+    danger: true
+  });
   if (!confirmed) {
     return;
   }
@@ -625,7 +657,9 @@ async function forgetPoint(point: ListedRecoveryPoint): Promise<void> {
     await refreshRecovery();
   } catch (error) {
     if (!isStale(error)) {
-      showToast(errorMessage(error, 'Could not remove the point.'), 'error');
+      const text = errorMessage(error, 'Could not remove the point.');
+      logToTerminal(text, 'error');
+      showToast(text, 'error', 9000);
     }
   }
 }

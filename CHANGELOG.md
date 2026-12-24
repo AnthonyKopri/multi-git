@@ -26,6 +26,18 @@ or Security. Remove empty headings when preparing a release.
   earlier versions work too, and the terminal edition has the same action. The
   questions asked before dropping a stash or force-deleting a branch no longer
   say that the work is lost for good.
+- **Deleted work can be brought back for as long as its recovery point lasts,
+  however old it is.** Git cleans up by itself every now and then, and it spares
+  what nothing uses any more for two weeks from the day it was made, not from the
+  day it was deleted. A branch or stash from last month could be gone an hour
+  after you deleted it, while its row still said that it expires in 14 days. Git
+  now keeps the commits of a recovery point until the point expires or you remove
+  it. They use disk space until then, and they do not show up in the history, in
+  search, in the branch lists, in `git log --all` or in a push. Points recorded
+  by earlier versions are covered from the first time Multi-Git lists them, as far
+  as Git still has their commits. The question asked before removing a point used
+  to say that the commits stay. It now says that Git can delete them afterwards,
+  and whether another point still keeps the same ones.
 - **Undoable Operations no longer lists deleted branches and dropped stashes.**
   Undoing one there was the same reset, and returned nothing.
 - **Deleting a branch or dropping a stash is recorded on a new branch without

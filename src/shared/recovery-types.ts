@@ -43,6 +43,11 @@ export interface RecoveryPoint {
   createdAt: string;
   /** Null when retention is disabled. */
   expiresAt: string | null;
+  /**
+   * Set once git has been told to keep every commit named here until the point
+   * goes. Points from an earlier version get it when they are first listed.
+   */
+  kept?: true;
 }
 
 /**
