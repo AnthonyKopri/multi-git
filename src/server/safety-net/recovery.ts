@@ -129,7 +129,8 @@ export interface CaptureInput {
  * be written is worth a warning, not a refusal to do what the user asked. It
  * returns the point so a caller can mention it, and null when there was
  * nothing to record — a repository with no commits has no position to return
- * to.
+ * to. A new branch without commits has none either, but another branch deleted
+ * from there does, so what the caller names is recorded all the same.
  */
 export async function captureRecoveryPoint(
   repoPath: string,
@@ -138,16 +139,12 @@ export async function captureRecoveryPoint(
   try {
     const head = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
     const headOid = head?.stdout.trim();
-    if (!headOid) {
-      return null;
-    }
-
-    const refs: Record<string, string> = { HEAD: headOid };
+    const refs: Record<string, string> = headOid ? { HEAD: headOid } : {};
 
     // symbolic-ref fails on a detached HEAD, which is a state and not an error.
     const symbolic = await tryGitCommand(repoPath, ['symbolic-ref', '--quiet', 'HEAD']);
     const headRef = symbolic?.stdout.trim() || null;
-    if (headRef) {
+    if (headRef && headOid) {
       refs[headRef] = headOid;
     }
 
@@ -157,6 +154,10 @@ export async function captureRecoveryPoint(
       if (oid) {
         refs[ref] = oid;
       }
+    }
+
+    if (Object.keys(refs).length === 0 && !input.stashRef) {
+      return null;
     }
 
     const retention = input.retentionDays ?? retentionDays();

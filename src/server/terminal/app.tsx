@@ -895,6 +895,34 @@ export function Terminal({
       setRepo(String(record(row.data)['path']));
       return;
     }
+    if (view.kind === 'recovery') {
+      // Without `removed`, whose items would be listed in place of the point's
+      // own id, commits and expiry.
+      const { removed, ...point } = record(row.data);
+      const bringBack = actions.find((a) => a.id === 'recover-deleted')!;
+      const gone =
+        Array.isArray(removed) && removed.some((item) => record(item)['state'] === 'gone');
+      pushView({
+        title: row.label,
+        kind: 'detail',
+        rows: [
+          // The form takes the id from this row, so nobody has to retype it.
+          ...(gone
+            ? [
+                {
+                  id: bringBack.id,
+                  label: bringBack.title,
+                  data: { pointId: point['id'] },
+                  action: bringBack
+                }
+              ]
+            : []),
+          ...resultRows(point)
+        ],
+        details: row.data
+      });
+      return;
+    }
     if (view.kind === 'rebase-plan' && view.plan) {
       if (row.id === 'apply-plan') {
         await review(
