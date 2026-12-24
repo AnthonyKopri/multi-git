@@ -12,7 +12,7 @@
 
 import { canonicalRepoKey } from '../config/repo-identity';
 
-/** Tail of the queue per repository. Absent means idle. */
+/** Tail of the queue per key, which is a repository for most. Absent means idle. */
 const queues = new Map<string, Promise<unknown>>();
 
 /**
@@ -20,8 +20,17 @@ const queues = new Map<string, Promise<unknown>>();
  * repository has settled.
  */
 export function withRepoLock<T>(repoPath: string, operation: () => Promise<T>): Promise<T> {
-  repoPath = canonicalRepoKey(repoPath);
-  const previous = queues.get(repoPath) ?? Promise.resolve();
+  return withLock(canonicalRepoKey(repoPath), operation);
+}
+
+/**
+ * The same for anything else that must change one step at a time.
+ *
+ * An operation that waits here for its own key never ends, so work that may
+ * already hold a repository needs a key that no repository has.
+ */
+export function withLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve();
 
   // Swallow the predecessor's rejection: one failed operation must not cancel
   // the next one in line.
@@ -33,13 +42,13 @@ export function withRepoLock<T>(repoPath: string, operation: () => Promise<T>): 
     () => undefined,
     () => undefined
   );
-  queues.set(repoPath, tail);
+  queues.set(key, tail);
 
   void tail.then(() => {
     // Drop the entry once this is the last queued operation, so the map does
     // not grow for every repository ever opened.
-    if (queues.get(repoPath) === tail) {
-      queues.delete(repoPath);
+    if (queues.get(key) === tail) {
+      queues.delete(key);
     }
   });
 
