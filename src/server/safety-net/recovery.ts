@@ -117,6 +117,8 @@ export interface CaptureInput {
   label: string;
   /** Extra refs the operation could move, beyond HEAD and the current branch. */
   refs?: readonly string[];
+  /** The one ref it moves, when it leaves HEAD and the current branch alone. */
+  movedRef?: string;
   /** A stash commit the operation would otherwise drop. */
   stashRef?: string;
   retentionDays?: number;
@@ -129,7 +131,8 @@ export interface CaptureInput {
  * be written is worth a warning, not a refusal to do what the user asked. It
  * returns the point so a caller can mention it, and null when there was
  * nothing to record — a repository with no commits has no position to return
- * to.
+ * to. A new branch without commits has none either, but another branch deleted
+ * from there does, so what the caller names is recorded all the same.
  */
 export async function captureRecoveryPoint(
   repoPath: string,
@@ -138,25 +141,26 @@ export async function captureRecoveryPoint(
   try {
     const head = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
     const headOid = head?.stdout.trim();
-    if (!headOid) {
-      return null;
-    }
-
-    const refs: Record<string, string> = { HEAD: headOid };
+    const refs: Record<string, string> = headOid ? { HEAD: headOid } : {};
 
     // symbolic-ref fails on a detached HEAD, which is a state and not an error.
     const symbolic = await tryGitCommand(repoPath, ['symbolic-ref', '--quiet', 'HEAD']);
     const headRef = symbolic?.stdout.trim() || null;
-    if (headRef) {
+    if (headRef && headOid) {
       refs[headRef] = headOid;
     }
 
-    for (const ref of input.refs ?? []) {
+    const { movedRef } = input;
+    for (const ref of [...(input.refs ?? []), ...(movedRef === undefined ? [] : [movedRef])]) {
       const resolved = await tryGitCommand(repoPath, ['rev-parse', '--verify', '--quiet', ref]);
       const oid = resolved?.stdout.trim();
       if (oid) {
         refs[ref] = oid;
       }
+    }
+
+    if (Object.keys(refs).length === 0 && !input.stashRef) {
+      return null;
     }
 
     const retention = input.retentionDays ?? retentionDays();
@@ -172,6 +176,9 @@ export async function captureRecoveryPoint(
       expiresAt: retention > 0 ? new Date(createdAt + retention * DAY_MS).toISOString() : null
     };
 
+    if (movedRef !== undefined && refs[movedRef] !== undefined) {
+      point.movedRef = movedRef;
+    }
     if (input.stashRef !== undefined && input.stashRef !== '') {
       point.stashRef = input.stashRef;
     }

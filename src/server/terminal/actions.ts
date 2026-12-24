@@ -447,7 +447,7 @@ export const actions: Action[] = [
     'Delete a stash',
     'Stash',
     '/api/git/stash/drop',
-    'Delete this saved set of changes. Review its contents first.',
+    'Delete this saved set of changes. A recovery point is recorded; review its contents first.',
     [field('ref', 'Stash reference')]
   ),
   read('worktrees', 'Worktrees', 'Worktrees', '/api/worktrees'),
@@ -506,7 +506,7 @@ export const actions: Action[] = [
     repo: true,
     dangerous: true,
     description:
-      'Delete a linked worktree folder. Git refuses when it has uncommitted changes unless you force it, and forced changes are gone: check its status first.',
+      'Delete a linked worktree folder. Git refuses when it has uncommitted changes unless forced. A recovery point keeps tracked ones; untracked files are gone.',
     fields: [
       field('path', 'Worktree folder'),
       field('confirmName', 'Type the folder name to confirm', true),
@@ -613,12 +613,26 @@ export const actions: Action[] = [
     [field('oid', 'Commit'), field('branchName', 'New recovery branch')]
   ),
   write(
+    'recover-deleted',
+    'Bring back deleted branches or a dropped stash',
+    'Recovery',
+    '/api/git/recovery/bring-back',
+    'Recreate deleted branches, or put a dropped stash back. Nothing else moves or is overwritten.',
+    [
+      field('pointId', 'Recovery point ID'),
+      list('branches', 'Only these branches, one per line (blank for everything)', true)
+    ]
+  ),
+  write(
     'recover-ref',
     'Restore a saved ref',
     'Recovery',
     '/api/git/recovery/restore',
-    'Move the selected ref back to its saved commit.',
-    [field('pointId', 'Recovery point ID'), field('ref', 'Ref to restore')]
+    'Move a branch back to its saved commit. If it is the one you are on, this is a hard reset; otherwise nothing else moves.',
+    [
+      field('pointId', 'Recovery point ID'),
+      field('ref', 'Ref to restore (blank for the branch the point is about)', true)
+    ]
   ),
   read('remotes', 'Remote repositories', 'Remotes', '/api/remotes'),
   write('remote-add', 'Add remote', 'Remotes', '/api/remotes', 'Register a remote URL.', [

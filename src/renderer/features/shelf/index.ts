@@ -10,6 +10,7 @@ import { showToast } from '../../ui/toast';
 import { logToTerminal } from '../../ui/log';
 import { withButtonBusy } from '../../ui/busy';
 import { openOverflowMenu, type OverflowItem } from '../../ui/overflow-menu';
+import { shortRef, undoQuestion } from '../../../shared/move-back';
 import { activeProfile } from '../accounts';
 
 let ui: Elements;
@@ -343,7 +344,7 @@ export function handleStashAction(target: HTMLElement, event: MouseEvent): void 
 
 export async function dropStash(ref: string): Promise<void> {
   const { confirmed } = await confirmDialog(
-    `Permanently delete ${ref}? Stashed changes cannot be recovered afterwards.`,
+    `Drop ${ref}? Its changes leave the stash list.\n\nA recovery point is recorded first, so it can be brought back from Safety Net.`,
     { title: 'Drop stash', confirmLabel: 'Drop', danger: true }
   );
   if (!confirmed) {
@@ -464,15 +465,9 @@ export async function refreshSafetyNet(): Promise<void> {
         buildShelfRow(
           'history',
           checkpoint.label,
-          `Undo "${checkpoint.label}" — resets the branch back to ${checkpoint.head}`,
+          `Undo "${checkpoint.label}" — puts ${shortRef(checkpoint.headRef ?? 'HEAD')} back at ${checkpoint.head}`,
           { checkpointId: checkpoint.id, label: checkpoint.label },
-          [
-            {
-              action: 'undo',
-              glyph: 'undo',
-              title: 'Undo this operation (hard reset to the checkpoint)'
-            }
-          ]
+          [{ action: 'undo', glyph: 'undo', title: 'Undo this operation' }]
         )
       ),
       'No recent operations'
@@ -513,19 +508,21 @@ function handleTrashAction(target: HTMLElement): void {
 }
 
 export async function undoOperation(checkpointId: string, label: string): Promise<void> {
-  // This is a hard reset. Anything committed after the checkpoint goes with
-  // it, so the wording says so rather than calling it a simple undo.
-  const { confirmed } = await confirmDialog(
-    `Undo "${label}"? This hard-resets the branch to the checkpoint, discarding anything committed since.`,
-    { title: 'Undo operation', confirmLabel: 'Undo', danger: true }
-  );
-  if (!confirmed) {
-    return;
-  }
-
   try {
-    await api.undoOperation(checkpointId);
-    showToast(`Undid "${label}".`, 'success');
+    // It moves the branch the operation ran on, which need not be the one that
+    // is checked out by now. The server knows, and the question says which.
+    const { plan } = await api.previewUndo(checkpointId);
+    const { confirmed } = await confirmDialog(undoQuestion(label, plan), {
+      title: 'Undo operation',
+      confirmLabel: 'Undo',
+      danger: plan.movesFiles || plan.from !== null
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    const result = await api.undoOperation(checkpointId, !plan.movesFiles);
+    showToast(`Undid "${label}". ${result.label}`, 'success');
     await refreshAll();
   } catch (error) {
     if (!isStale(error)) {

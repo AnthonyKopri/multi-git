@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 
 import { fromAppRoot } from '../src/server/app-root';
+import type { MoveBackPlan } from '../src/shared/move-back';
 
 const endpoints = vi.hoisted(() => ({
   getStashes: vi.fn(),
@@ -22,7 +23,11 @@ const endpoints = vi.hoisted(() => ({
   getTags: vi.fn(),
   pushTag: vi.fn(),
   deleteTag: vi.fn(),
-  createTag: vi.fn()
+  createTag: vi.fn(),
+  getCheckpoints: vi.fn(),
+  getTrash: vi.fn(async () => ({ entries: [] })),
+  previewUndo: vi.fn(),
+  undoOperation: vi.fn(async () => ({ label: 'What the server did.' }))
 }));
 
 const dialogs = vi.hoisted(() => ({
@@ -30,9 +35,11 @@ const dialogs = vi.hoisted(() => ({
   promptDialog: vi.fn()
 }));
 
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+
 vi.mock('../src/renderer/api/endpoints', () => endpoints);
 vi.mock('../src/renderer/ui/dialogs', () => dialogs);
-vi.mock('../src/renderer/ui/toast', () => ({ showToast: vi.fn() }));
+vi.mock('../src/renderer/ui/toast', () => toast);
 vi.mock('../src/renderer/ui/log', () => ({ logToTerminal: vi.fn() }));
 vi.mock('../src/renderer/features/accounts', () => ({ activeProfile: () => null }));
 
@@ -127,6 +134,17 @@ describe('a stash row', () => {
     expect(menu()).toBeNull();
   });
 
+  it('says a dropped stash can be brought back, because it can', async () => {
+    const shelf = await mount();
+    await shelf.dropStash('stash@{0}');
+
+    expect(dialogs.confirmDialog).toHaveBeenCalledWith(
+      'Drop stash@{0}? Its changes leave the stash list.\n\nA recovery point is recorded first, so it can be brought back from Safety Net.',
+      expect.objectContaining({ title: 'Drop stash', danger: true })
+    );
+    expect(endpoints.dropStash).toHaveBeenCalledWith('stash@{0}');
+  });
+
   it('applies from the row without opening anything', async () => {
     await mount();
 
@@ -168,5 +186,94 @@ describe('a tag row', () => {
 
     expect(endpoints.pushTag).toHaveBeenCalledWith('v1.0.0', undefined, undefined);
     await vi.waitFor(() => expect(endpoints.deleteTag).toHaveBeenCalledWith('v1.0.0'));
+  });
+});
+
+// Undo moves the branch the operation ran on. The question used to say "the
+// branch", and what moved was whichever one was checked out by then.
+describe('an undoable operation', () => {
+  const BEFORE = 'a'.repeat(40);
+  const AFTER = 'b'.repeat(40);
+
+  /** Lists one merge on main, and clicks its undo. */
+  async function clickUndo(): Promise<void> {
+    const shelf = await mount();
+    endpoints.getCheckpoints.mockResolvedValue({
+      checkpoints: [
+        {
+          id: 'checkpoint-1',
+          label: 'Merge side',
+          head: 'aaaaaaaa',
+          headRef: 'refs/heads/main',
+          createdAt: 0
+        }
+      ]
+    });
+    await shelf.refreshSafetyNet();
+    document.querySelector<HTMLElement>('#checkpoint-list [data-action="undo"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  /** What the server says an undo would do. By default main is checked out. */
+  function undoWould(now: Partial<MoveBackPlan> = {}): void {
+    endpoints.previewUndo.mockResolvedValue({
+      success: true,
+      label: 'Merge side',
+      plan: {
+        ref: 'refs/heads/main',
+        oid: BEFORE,
+        from: AFTER,
+        current: 'refs/heads/main',
+        movesFiles: true,
+        ...now
+      }
+    });
+  }
+
+  it('is a hard reset of the branch it names while that is checked out', async () => {
+    undoWould();
+    await clickUndo();
+
+    expect(document.querySelector<HTMLElement>('#checkpoint-list li')?.title).toBe(
+      'Undo "Merge side" — puts main back at aaaaaaaa'
+    );
+    expect(dialogs.confirmDialog).toHaveBeenCalledExactlyOnceWith(
+      'Undo "Merge side"? This hard-resets main back to aaaaaaaa, discarding anything committed since.',
+      { title: 'Undo operation', confirmLabel: 'Undo', danger: true }
+    );
+    expect(endpoints.undoOperation).toHaveBeenCalledExactlyOnceWith('checkpoint-1', false);
+    expect(toast.showToast).toHaveBeenCalledWith(
+      'Undid "Merge side". What the server did.',
+      'success'
+    );
+  });
+
+  it('says that only main moves while another branch is checked out', async () => {
+    undoWould({ current: 'refs/heads/other', movesFiles: false });
+    await clickUndo();
+
+    expect(dialogs.confirmDialog).toHaveBeenCalledExactlyOnceWith(
+      'Undo "Merge side"? This moves main from bbbbbbbb back to aaaaaaaa. Anything committed to main since comes off that branch. A recovery point is recorded first.\n\nThe branch you are on, other, and your files stay as they are.',
+      { title: 'Undo operation', confirmLabel: 'Undo', danger: true }
+    );
+    // The server is held to that: it refuses rather than touch the files.
+    expect(endpoints.undoOperation).toHaveBeenCalledExactlyOnceWith('checkpoint-1', true);
+  });
+
+  it('asks nothing when it cannot be done from here, and says why', async () => {
+    endpoints.previewUndo.mockRejectedValue(new Error('main is already at aaaaaaaa.'));
+    await clickUndo();
+
+    expect(dialogs.confirmDialog).not.toHaveBeenCalled();
+    expect(endpoints.undoOperation).not.toHaveBeenCalled();
+    expect(toast.showToast).toHaveBeenCalledWith('main is already at aaaaaaaa.', 'error', 8000);
+  });
+
+  it('does nothing when the question is cancelled', async () => {
+    undoWould();
+    dialogs.confirmDialog.mockResolvedValueOnce({ confirmed: false });
+    await clickUndo();
+
+    expect(endpoints.undoOperation).not.toHaveBeenCalled();
   });
 });

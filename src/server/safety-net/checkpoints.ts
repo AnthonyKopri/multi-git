@@ -12,6 +12,8 @@
 import path from 'node:path';
 
 import { tryGitCommand } from '../git/run';
+import { removesRefs } from './bring-back';
+import { checkedOutBranch } from './move-back';
 import { captureRecoveryPoint } from './recovery';
 import type { RecoveryOperation } from '../../shared/recovery-types';
 
@@ -20,6 +22,8 @@ export interface Checkpoint {
   label: string;
   /** Full object name of HEAD before the operation. */
   head: string;
+  /** Branch HEAD was on, or null when it was detached. Undo moves this one only. */
+  headRef: string | null;
   createdAt: number;
 }
 
@@ -28,6 +32,7 @@ export interface ClientCheckpoint {
   id: string;
   label: string;
   head: string;
+  headRef: string | null;
   createdAt: number;
 }
 
@@ -57,22 +62,33 @@ export interface CheckpointOptions {
  *
  * Silently does nothing in a repository with no commits, where there is no
  * HEAD to return to. Passing an `operation` also writes a durable recovery
- * point, which is what survives a restart.
+ * point, which is what survives a restart. For an operation that removes
+ * something rather than moves HEAD, that point is all it writes, and it is
+ * written with or without a HEAD.
  */
 export async function captureCheckpoint(
   repoPath: string,
   label: string,
   options: CheckpointOptions = {}
 ): Promise<void> {
-  const result = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
-  const head = result?.stdout.trim();
-  if (!head) {
-    return;
-  }
+  // Everything in this list is undone by resetting the branch to HEAD as it
+  // was. That returns neither a deleted branch nor a dropped stash, so those
+  // are left out: the recovery point below is what brings them back.
+  if (options.operation === undefined || !removesRefs(options.operation)) {
+    const result = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
+    const head = result?.stdout.trim();
+    if (!head) {
+      return;
+    }
 
-  const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
-  stack.unshift({ id: newId(), label, head, createdAt: Date.now() });
-  checkpointsByRepo.set(key(repoPath), stack.slice(0, MAX_CHECKPOINTS));
+    // Without an answer it counts as detached, which is the safe side: undo then
+    // moves no branch at all.
+    const headRef = await checkedOutBranch(repoPath).catch(() => null);
+
+    const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
+    stack.unshift({ id: newId(), label, head, headRef, createdAt: Date.now() });
+    checkpointsByRepo.set(key(repoPath), stack.slice(0, MAX_CHECKPOINTS));
+  }
 
   if (options.operation !== undefined) {
     const input: Parameters<typeof captureRecoveryPoint>[1] = {
@@ -95,6 +111,7 @@ export function listCheckpoints(repoPath: string): ClientCheckpoint[] {
     id: checkpoint.id,
     label: checkpoint.label,
     head: checkpoint.head.substring(0, 8),
+    headRef: checkpoint.headRef,
     createdAt: checkpoint.createdAt
   }));
 }
@@ -108,14 +125,21 @@ export function findCheckpoint(repoPath: string, checkpointId: string): Checkpoi
 }
 
 /**
- * Drops the used checkpoint and every checkpoint newer than it, since undoing
- * to an older state makes the intermediate ones meaningless.
+ * Drops the used checkpoint and every newer one of the same branch, since
+ * undoing to an older state makes the intermediate ones meaningless. What was
+ * done on another branch still stands, and so does its undo.
  */
 export function consumeCheckpoint(repoPath: string, checkpointId: string): void {
   const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
   const index = stack.findIndex((checkpoint) => checkpoint.id === checkpointId);
-  if (index >= 0) {
-    checkpointsByRepo.set(key(repoPath), stack.slice(index + 1));
+  const used = stack[index];
+  if (used) {
+    checkpointsByRepo.set(
+      key(repoPath),
+      stack.filter(
+        (checkpoint, position) => position > index || checkpoint.headRef !== used.headRef
+      )
+    );
   }
 }
 

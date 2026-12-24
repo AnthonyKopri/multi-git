@@ -18,6 +18,8 @@ import { connectBackend } from '../runtime/connection';
 import type { BackendConnection } from '../runtime/connection';
 import { prepareRequest, executeRequest, serverOrigin } from '../agent-cli/client';
 import { autoPullBlockedReason } from '../../shared/auto-pull';
+import { restoreQuestion } from '../../shared/move-back';
+import type { MoveBackPreviewResponse } from '../../shared/move-back';
 import type { StatusResponse } from '../../shared/api-types';
 import type { ClientConfig } from '../../shared/config-types';
 import type { DiffFile } from '../../shared/diff-types';
@@ -640,6 +642,16 @@ export function Terminal({
     if (action.id === 'remote-prune') {
       preview = await api('GET', '/api/remotes/prune-preview', input);
     }
+    if (action.id === 'recover-ref') {
+      const { label, plan } = (await api(
+        'GET',
+        '/api/git/recovery/restore-preview',
+        input
+      )) as MoveBackPreviewResponse;
+      preview = restoreQuestion(label, plan);
+      // Holds the backend to what this review says about the files.
+      input = { ...input, keepFiles: !plan.movesFiles };
+    }
     setForm(null);
     setPending({ action, input, preview });
     setNavigation(initialNavigation());
@@ -893,6 +905,34 @@ export function Terminal({
     }
     if (view.kind === 'worktrees' && record(row.data)['path']) {
       setRepo(String(record(row.data)['path']));
+      return;
+    }
+    if (view.kind === 'recovery') {
+      // Without `removed`, whose items would be listed in place of the point's
+      // own id, commits and expiry.
+      const { removed, ...point } = record(row.data);
+      const bringBack = actions.find((a) => a.id === 'recover-deleted')!;
+      const gone =
+        Array.isArray(removed) && removed.some((item) => record(item)['state'] === 'gone');
+      pushView({
+        title: row.label,
+        kind: 'detail',
+        rows: [
+          // The form takes the id from this row, so nobody has to retype it.
+          ...(gone
+            ? [
+                {
+                  id: bringBack.id,
+                  label: bringBack.title,
+                  data: { pointId: point['id'] },
+                  action: bringBack
+                }
+              ]
+            : []),
+          ...resultRows(point)
+        ],
+        details: row.data
+      });
       return;
     }
     if (view.kind === 'rebase-plan' && view.plan) {
