@@ -28,6 +28,10 @@ or Security. Remove empty headings when preparing a release.
 - **Push asks about the account when the commit email differs too.** The email
   used to hide the question, so a repository that had kept another commit
   identity was pushed with an account its rules do not pick, without a word.
+- **Interactive Rebase shows which commit each row is about.** The action menu
+  filled the whole row and left the commit's name and short hash no room. Long
+  names now end in an ellipsis, and the buttons that move a commit stay in the
+  row.
 
 ## [6.0.4] - 2026-12-20
 
