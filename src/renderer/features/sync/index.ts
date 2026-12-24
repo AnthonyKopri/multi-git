@@ -136,7 +136,7 @@ function titleCase(action: SyncAction): string {
  */
 async function confirmAccountForPush(): Promise<boolean> {
   const mismatch = getAccountMismatch();
-  if (mismatch?.type !== 'account') {
+  if (!mismatch) {
     return true;
   }
 

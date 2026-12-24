@@ -6,7 +6,7 @@
 // where the second half is applied and checked.
 import * as api from '../../api/endpoints';
 import { errorMessage, isStale } from '../../api/client';
-import { getState, ruleProfileFor, update } from '../../state/store';
+import { activeProfile, getState, ruleProfileFor, update } from '../../state/store';
 import { confirmDialog } from '../../ui/dialogs';
 import { showToast } from '../../ui/toast';
 import { logToTerminal } from '../../ui/log';
@@ -101,39 +101,47 @@ export async function maybeOfferIdentity(profile: ClientSshProfile | null): Prom
   }
 }
 
-export type AccountMismatch =
-  | { type: 'identity'; profile: ClientSshProfile | null; expected: Identity; actual: Identity }
-  | { type: 'account'; profile: ClientSshProfile | null; ruleProfile: ClientSshProfile };
+// A commit and a push ask different questions: who wrote this, and which
+// account is about to sign in. One function used to answer both with the first
+// difference it found, and that was the author. So a push with the wrong
+// account raised no warning whenever the commit email differed as well, which
+// is what "Keep the current commit identity" leaves behind.
+//
+// Each returns null when everything lines up, and each is a warning, never a
+// block: the user may genuinely mean it.
 
-/**
- * Detects committing or pushing with the wrong authorship for the active
- * account, or with an account that contradicts an auto-select rule.
- *
- * Returns null when everything lines up. This is a warning, never a block:
- * the user may genuinely mean it.
- */
-export function getAccountMismatch(): AccountMismatch | null {
-  const state = getState();
-  const profile = state.activeProfileId
-    ? (state.sshProfiles.find((p) => p.id === state.activeProfileId) ?? null)
-    : null;
+interface IdentityMismatch {
+  profile: ClientSshProfile | null;
+  expected: Identity;
+  actual: Identity;
+}
 
+interface AccountMismatch {
+  profile: ClientSshProfile | null;
+  ruleProfile: ClientSshProfile;
+}
+
+/** Detects committing with an author the active account does not use. */
+export function getIdentityMismatch(): IdentityMismatch | null {
+  const profile = activeProfile();
   const expected = profileIdentity(profile);
-  const current = state.identity;
+  const current = getState().identity;
 
-  if (expected && current?.email && current.email !== expected.email) {
-    return {
-      type: 'identity',
-      profile,
-      expected,
-      actual: { name: current.name, email: current.email }
-    };
+  if (!expected || !current?.email || current.email === expected.email) {
+    return null;
   }
 
-  const ruleProfile = ruleProfileFor(state.origin?.remoteUrl ?? null);
-  if (ruleProfile && ruleProfile.id !== state.activeProfileId) {
-    return { type: 'account', profile, ruleProfile };
+  return { profile, expected, actual: { name: current.name, email: current.email } };
+}
+
+/** Detects pushing with an account that contradicts an auto-select rule. */
+export function getAccountMismatch(): AccountMismatch | null {
+  const { activeProfileId, origin } = getState();
+  const ruleProfile = ruleProfileFor(origin?.remoteUrl ?? null);
+
+  if (!ruleProfile || ruleProfile.id === activeProfileId) {
+    return null;
   }
 
-  return null;
+  return { profile: activeProfile(), ruleProfile };
 }
