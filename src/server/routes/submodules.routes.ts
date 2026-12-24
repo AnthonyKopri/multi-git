@@ -7,7 +7,7 @@
 // anything outside the repository.
 //
 // Deinitialize is the one route here that can lose work, so it refuses a dirty
-// submodule unless forced, and captures a recovery point either way.
+// submodule unless forced, and captures a recovery point once it goes ahead.
 import { Router } from 'express';
 
 import { requireRepoPath } from '../middleware/repo-path';
@@ -22,6 +22,7 @@ import {
   listSubmodules,
   setSubmoduleBranch,
   submoduleRepoPath,
+  submodulesToDeinit,
   syncSubmodules,
   updateSubmodules
 } from '../git/submodules';
@@ -157,13 +158,14 @@ submodulesRouter.post(
     const force = body['force'] === true;
 
     const results = await withRepoLock(repoPath, async () => {
+      const targets = await submodulesToDeinit(repoPath, paths, force);
       await captureCheckpoint(
         repoPath,
         `Deinitialized ${paths ? paths.join(', ') : 'every submodule'}`,
         { operation: 'submodule-deinit' }
       );
 
-      return deinitSubmodules(repoPath, paths, force);
+      return deinitSubmodules(repoPath, targets, force);
     });
 
     res.json({ success: true, results, submodules: await listSubmodules(repoPath) });
