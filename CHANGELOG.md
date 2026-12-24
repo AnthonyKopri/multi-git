@@ -30,6 +30,20 @@ or Security. Remove empty headings when preparing a release.
   Undoing one there was the same reset, and returned nothing.
 - **Deleting a branch or dropping a stash is recorded on a new branch without
   commits too.** Nothing was saved there before.
+- **Auto-Select Rules match SSH addresses.** A rule written the way the app
+  suggests, such as `github.com/acme/`, never matched
+  `git@github.com:acme/web.git`, because that address has a colon where the rule
+  has a slash. Opening such a repository did not select its account, and pushing
+  it with another account raised no warning. One rule now covers the HTTPS,
+  `git@host:owner/repo` and `ssh://` forms of an address, whether it is written
+  with a slash or a colon.
+- **Auto-Select Rules match whole names.** `github.com/acme` also picked its
+  account for `github.com/acme-labs`. If you relied on that, add a rule for each
+  owner. A repository that already got the wrong account this way keeps it until
+  you choose another one.
+- **Push asks about the account when the commit email differs too.** The email
+  used to hide the question, so a repository that had kept another commit
+  identity was pushed with an account its rules do not pick, without a word.
 
 ## [6.0.5] - 2026-12-26
 
