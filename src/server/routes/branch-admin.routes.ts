@@ -10,6 +10,7 @@ import { withRepoLock } from '../git/lock';
 import { runGitCommand, tryGitCommand } from '../git/run';
 import { pinnedBranchesFor, readConfig, staleRules, writeConfig } from '../config/store';
 import { canonicalRepoKey } from '../config/repo-identity';
+import { forgetRefusedDeletion } from '../safety-net/bring-back';
 import { captureCheckpoint } from '../safety-net/checkpoints';
 import { requireRepoPath } from '../middleware/repo-path';
 import { HttpError } from '../middleware/error-handler';
@@ -200,7 +201,7 @@ branchAdminRouter.post(
 
     const names = branches.map((branch) => refArg(branch, 'Branch name'));
 
-    await captureCheckpoint(repoPath, `Delete ${names.length} branch(es)`, {
+    const point = await captureCheckpoint(repoPath, `Delete ${names.length} branch(es)`, {
       operation: 'branch-delete',
       refs: names.map((name) => `refs/heads/${name}`)
     });
@@ -221,6 +222,10 @@ branchAdminRouter.post(
           error: error instanceof Error ? error.message : 'Could not delete this branch'
         });
       }
+    }
+
+    if (results.every((entry) => !entry.deleted)) {
+      await forgetRefusedDeletion(repoPath, point, names);
     }
 
     res.json({

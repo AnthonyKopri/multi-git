@@ -16,7 +16,7 @@ import type { Express } from 'express';
 import { createApp } from '../src/server/app';
 import { clearRepoPathCache } from '../src/server/middleware/repo-path';
 import { clearCheckpoints, listCheckpoints } from '../src/server/safety-net/checkpoints';
-import { clearRecoveryCache } from '../src/server/safety-net/recovery';
+import { clearRecoveryCache, listRecoveryPoints } from '../src/server/safety-net/recovery';
 import { listSubmodules, submoduleRepoPath } from '../src/server/git/submodules';
 import {
   cleanupRepos,
@@ -355,11 +355,13 @@ describe('removing a working tree', () => {
       .expect(400);
 
     expect(response.body.error).toMatch(/uncommitted changes/i);
-    // The refusal has to be a refusal: the file is still there.
+    // The refusal has to be a refusal: the file is still there, and no
+    // recovery point says that anything was removed.
     expect(fs.existsSync(path.join(superproject, 'libs', 'child', 'scratch.txt'))).toBe(true);
+    expect(await listRecoveryPoints(superproject)).toEqual([]);
   });
 
-  it('removes a clean one and captures a recovery point', async () => {
+  it('removes a clean one and captures a recovery point that says where it comes back', async () => {
     const { superproject } = createSuperproject();
 
     const response = await api(superproject)
@@ -368,12 +370,27 @@ describe('removing a working tree', () => {
       .expect(200);
 
     expect(response.body.results[0]).toMatchObject({ path: 'libs/child', ok: true });
-    expect(listCheckpoints(superproject)[0]?.label).toMatch(/Deinitialized/);
+
+    // A reset of the superproject returns nothing here, so neither list offers it.
+    const recovery = await api(superproject).get('/api/git/recovery').expect(200);
+    expect(recovery.body.points[0]).toMatchObject({
+      label: 'Deinitialized libs/child',
+      wayBack: 'submodules'
+    });
+    expect(listCheckpoints(superproject)).toEqual([]);
 
     // Still declared, so it can be checked out again.
     const [submodule] = await listSubmodules(superproject);
     expect(submodule?.path).toBe('libs/child');
     expect(submodule?.initialized).toBe(false);
+
+    await api(superproject)
+      .post('/api/submodules/update')
+      .send({ paths: ['libs/child'], init: true })
+      .expect(200);
+    const [back] = await listSubmodules(superproject);
+    expect(back?.initialized).toBe(true);
+    expect(back?.checkedOutOid).toBe(submodule?.expectedOid);
   });
 });
 
