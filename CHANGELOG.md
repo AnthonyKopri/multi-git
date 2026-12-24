@@ -12,6 +12,25 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Fixed
+
+- **Safety Net brings back deleted branches and dropped stashes.** Both were
+  recorded, but nothing in the Recovery window returned them. "Restore" reset
+  the branch you were on instead, which took newer commits off it, and "Create a
+  branch" and "Copy the equivalent git command" used that branch's commit rather
+  than the deleted one's. These rows now offer **Bring back**. A branch is
+  created again under its own name at the commit it had, branches deleted
+  together come back together or one at a time, and a stash goes back into the
+  list. The branch you are on and your files stay as they are, and a branch that
+  has taken the name since is never overwritten. Recovery points recorded by
+  earlier versions work too, and the terminal edition has the same action. The
+  questions asked before dropping a stash or force-deleting a branch no longer
+  say that the work is lost for good.
+- **Undoable Operations no longer lists deleted branches and dropped stashes.**
+  Undoing one there was the same reset, and returned nothing.
+- **Deleting a branch or dropping a stash is recorded on a new branch without
+  commits too.** Nothing was saved there before.
+
 ## [6.0.4] - 2026-12-20
 
 ### Changed
