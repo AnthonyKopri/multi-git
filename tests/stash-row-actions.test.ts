@@ -127,6 +127,17 @@ describe('a stash row', () => {
     expect(menu()).toBeNull();
   });
 
+  it('says a dropped stash can be brought back, because it can', async () => {
+    const shelf = await mount();
+    await shelf.dropStash('stash@{0}');
+
+    expect(dialogs.confirmDialog).toHaveBeenCalledWith(
+      'Drop stash@{0}? Its changes leave the stash list.\n\nA recovery point is recorded first, so it can be brought back from Safety Net.',
+      expect.objectContaining({ title: 'Drop stash', danger: true })
+    );
+    expect(endpoints.dropStash).toHaveBeenCalledWith('stash@{0}');
+  });
+
   it('applies from the row without opening anything', async () => {
     await mount();
 
