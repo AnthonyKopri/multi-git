@@ -23,6 +23,7 @@ import type {
   PatchAction
 } from '../../shared/diff-types';
 import type { BringBackResponse, RecoveryResponse } from '../../shared/recovery-types';
+import type { MoveBackPreviewResponse } from '../../shared/move-back';
 import type {
   AddRemoteInput,
   RemoteConnectivity,
@@ -633,8 +634,15 @@ export const openInEditor = (repoPath: string, filePath: string) =>
 
 export const getCheckpoints = () => api.get<Api.CheckpointsResponse>('/api/git/checkpoints');
 
-export const undoOperation = (checkpointId: string) =>
-  api.post<Api.UndoOperationResponse>('/api/git/undo-operation', { body: { checkpointId } });
+/** What undoing it would do right now. Changes nothing. */
+export const previewUndo = (checkpointId: string) =>
+  api.get<MoveBackPreviewResponse>('/api/git/undo-preview', { query: { checkpointId } });
+
+/** `keepFiles` holds the server to a question that said the files stay. */
+export const undoOperation = (checkpointId: string, keepFiles: boolean) =>
+  api.post<Api.UndoOperationResponse>('/api/git/undo-operation', {
+    body: { checkpointId, keepFiles }
+  });
 
 export const getTrash = () => api.get<Api.TrashResponse>('/api/git/trash');
 
@@ -649,10 +657,18 @@ export const recoveryBranch = (oid: string, branchName: string) =>
 export const bringBack = (pointId: string, items: { branches: string[]; stash: boolean }) =>
   api.post<BringBackResponse>('/api/git/recovery/bring-back', { body: { pointId, ...items } });
 
-export const recoveryRestore = (pointId: string, ref: string) =>
-  api.post<Api.Ok & { ref: string; oid: string; shortOid: string }>('/api/git/recovery/restore', {
-    body: { pointId, ref }
+/** What restoring it would do right now. Changes nothing. */
+export const previewRestore = (pointId: string, ref: string) =>
+  api.get<MoveBackPreviewResponse>('/api/git/recovery/restore-preview', {
+    query: { pointId, ref }
   });
+
+/** `keepFiles` holds the server to a question that said the files stay. */
+export const recoveryRestore = (pointId: string, ref: string, keepFiles: boolean) =>
+  api.post<Api.Ok & { ref: string; oid: string; shortOid: string; label: string }>(
+    '/api/git/recovery/restore',
+    { body: { pointId, ref, keepFiles } }
+  );
 
 export const forgetRecoveryPoint = (id: string) =>
   api.delete<Api.Ok>('/api/git/recovery', { body: { id } });

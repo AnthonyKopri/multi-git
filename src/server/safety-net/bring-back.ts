@@ -212,7 +212,7 @@ export async function describeRemoved(
 }
 
 /** What git said when it refused, which is on stderr rather than in the message. */
-function reason(error: unknown): string {
+export function reason(error: unknown): string {
   if (error instanceof GitError) {
     return error.displayMessage;
   }

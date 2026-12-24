@@ -628,8 +628,11 @@ export const actions: Action[] = [
     'Restore a saved ref',
     'Recovery',
     '/api/git/recovery/restore',
-    'Move a ref back to its saved commit. For the branch you are on, this is a hard reset.',
-    [field('pointId', 'Recovery point ID'), field('ref', 'Ref to restore')]
+    'Move a branch back to its saved commit. If it is the one you are on, this is a hard reset; otherwise nothing else moves.',
+    [
+      field('pointId', 'Recovery point ID'),
+      field('ref', 'Ref to restore (blank for the branch the point is about)', true)
+    ]
   ),
   read('remotes', 'Remote repositories', 'Remotes', '/api/remotes'),
   write('remote-add', 'Add remote', 'Remotes', '/api/remotes', 'Register a remote URL.', [
