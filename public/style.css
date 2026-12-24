@@ -1636,9 +1636,13 @@ body.pane-resizing-y * {
 /* Rebase planner */
 .rebase-action {
   flex-shrink: 0;
+  /* A select fills its row unless told otherwise, and beside a commit that
+     left the commit itself no room at all. */
+  width: auto;
   min-width: 88px;
   font-size: 0.75rem;
-  padding: 2px 4px;
+  /* The arrow is a background image, so its room is the padding. */
+  padding: 2px 32px 2px 10px;
 }
 .rebase-dropped .recovery-label {
   text-decoration: line-through;
