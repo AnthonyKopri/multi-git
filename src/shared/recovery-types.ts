@@ -40,9 +40,37 @@ export interface RecoveryPoint {
   headRef: string | null;
   /** Object name of a stash commit this operation would otherwise lose. */
   stashRef?: string;
+  /** The remote this operation removed, or whose branches it pruned. */
+  remote?: RecordedRemote;
   createdAt: string;
   /** Null when retention is disabled. */
   expiresAt: string | null;
+}
+
+/**
+ * A remote as it was before an operation, and what it takes to add it again.
+ *
+ * Its remote-tracking branches are in the point's `refs`, like every other ref.
+ */
+export interface RecordedRemote {
+  name: string;
+  /**
+   * Its settings, named as they are under `remote.<name>.`: `url`, `fetch` and
+   * so on. Absent when the remote itself was kept and only branches went.
+   *
+   * An address never has a sign-in in it here. This is written to a file.
+   */
+  settings?: Record<string, string[]>;
+  /** What was left out of the settings on purpose, such as `sign-in` or `proxy`. */
+  leftOut?: string[];
+  /** The full name of the ref that `<name>/HEAD` stood for. */
+  head?: string;
+  /** The local branches that followed one of its branches, and which one. */
+  followers?: Record<string, string[]>;
+  /** The local branches that were set to push to it. */
+  pushers?: string[];
+  /** Whether it was the default remote to push to. */
+  pushDefault?: true;
 }
 
 /**
@@ -62,8 +90,16 @@ export interface RemovedItem {
   /**
    * The branch's short name, or the stash's message as the stash list shows
    * it. Empty for a stash whose commit is gone, since the message went with it.
+   *
+   * For a remote's branch, the local branch that it comes back as.
    */
   name: string;
+  /**
+   * What the repository called it, such as `origin/topic`, when this is a
+   * remote's branch. Fetching would only prune one of those again, so it comes
+   * back as a local branch.
+   */
+  remoteBranch?: string;
   /** The commit the branch pointed at, or the stash commit itself. */
   oid: string;
   state: RemovedState;
@@ -73,6 +109,13 @@ export interface RemovedItem {
   currentOid?: string;
 }
 
+/**
+ * The place that has the way back, when it is not here.
+ *
+ * `none` means that there was one, and that it is over.
+ */
+export type WayBack = 'remotes' | 'submodules' | 'recently-discarded' | 'none';
+
 /** A recovery point as the API lists it: the journal's record, and where it stands. */
 export interface ListedRecoveryPoint extends RecoveryPoint {
   /**
@@ -80,15 +123,23 @@ export interface ListedRecoveryPoint extends RecoveryPoint {
    * rather than move the branch you are on. Empty when none of it can be named.
    *
    * Absent for every other operation, whose way back is to move that branch
-   * again.
+   * again, unless `wayBack` says otherwise.
    */
   removed?: RemovedItem[];
+  /**
+   * Where the removed remote stands. It is `replaced` when a remote with that
+   * name is configured for another address, and it is left as it is then.
+   */
+  remoteState?: Exclude<RemovedState, 'collected'>;
+  /** Set when neither a reset nor bringing something back would help. */
+  wayBack?: WayBack;
 }
 
 /** What became of one item that was asked for. */
 export interface BringBackResult {
-  kind: RemovedItem['kind'];
+  kind: RemovedItem['kind'] | 'remote';
   name: string;
+  /** Empty for a remote, which is not at a commit. */
   oid: string;
   outcome: 'restored' | 'present' | 'replaced' | 'collected' | 'failed';
   /** What happened, as a sentence, so that every client says the same. */

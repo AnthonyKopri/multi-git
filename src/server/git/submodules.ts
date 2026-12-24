@@ -362,18 +362,16 @@ export async function setSubmoduleBranch(
 }
 
 /**
- * Removes a submodule's working tree, leaving the declaration in place.
+ * The submodules a deinit is about, refusing one with changes unless forced.
  *
- * `force` is what makes this able to lose work: without it git refuses a
- * submodule with local modifications. The caller is responsible for capturing a
- * recovery point and for having asked; this reports the dirty state so the
- * route can refuse rather than discovering it from a git error.
+ * A step of its own so that the route can refuse before it records anything,
+ * rather than discovering it from a git error afterwards.
  */
-export async function deinitSubmodules(
+export async function submodulesToDeinit(
   repoPath: string,
   paths: readonly string[] | undefined,
   force: boolean
-): Promise<SubmoduleActionResult[]> {
+): Promise<SubmoduleInfo[]> {
   const targets = await requireSubmodules(repoPath, paths);
 
   if (!force) {
@@ -385,6 +383,21 @@ export async function deinitSubmodules(
     }
   }
 
+  return targets;
+}
+
+/**
+ * Removes a submodule's working tree, leaving the declaration in place.
+ *
+ * `force` is what makes this able to lose work: without it git refuses a
+ * submodule with local modifications. The caller is responsible for capturing a
+ * recovery point and for having asked.
+ */
+export async function deinitSubmodules(
+  repoPath: string,
+  targets: readonly SubmoduleInfo[],
+  force: boolean
+): Promise<SubmoduleActionResult[]> {
   return perSubmodule(targets, async (submodule) => {
     const args = ['submodule', 'deinit'];
     if (force) {

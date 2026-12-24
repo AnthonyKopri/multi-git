@@ -4,7 +4,7 @@
 // original position is still reachable. A recovery point that records the
 // right object name but cannot actually get you back to it is worth nothing,
 // so the assertions are about the repository afterwards, not about the JSON.
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import request from './helpers/request';
@@ -12,9 +12,11 @@ import type { Express } from 'express';
 
 import { createApp } from '../src/server/app';
 import { clearRepoPathCache } from '../src/server/middleware/repo-path';
+import { forgetRefusedDeletion } from '../src/server/safety-net/bring-back';
 import { clearCheckpoints } from '../src/server/safety-net/checkpoints';
 import {
   MAX_RECOVERY_POINTS,
+  captureRecoveryPoint,
   clearRecoveryCache,
   pruneRecoveryPoints
 } from '../src/server/safety-net/recovery';
@@ -568,6 +570,111 @@ describe('bringing back a bulk deletion', () => {
     const { body } = await bringBack(repo, { pointId: id, branches: ['main'] }).expect(400);
 
     expect(body.error).toMatch(/does not record a deleted branch main/);
+  });
+});
+
+describe('a deletion that Git refuses', () => {
+  it('leaves no point, so the forced one that follows leaves the only one', async () => {
+    const repo = createRepoWithHistory();
+    const tip = branchWithWork(repo, 'holiday-menu');
+
+    const { body } = await api(repo)
+      .post('/api/git/delete-branch')
+      .send({ branch: 'holiday-menu' })
+      .expect(500);
+    expect(body.notFullyMerged).toBe(true);
+    expect((await recovery(repo)).points).toEqual([]);
+
+    await api(repo)
+      .post('/api/git/delete-branch')
+      .send({ branch: 'holiday-menu', force: true })
+      .expect(200);
+
+    const { points } = await recovery(repo);
+    expect(points.map((point) => point.removed)).toEqual([
+      [expect.objectContaining({ name: 'holiday-menu', oid: tip, state: 'gone' })]
+    ]);
+  });
+
+  it('leaves none either for several branches that all stay', async () => {
+    const repo = createRepoWithHistory();
+    const names = ['feature/cart', 'main'];
+    branchWithWork(repo, 'feature/cart');
+
+    const { body } = await api(repo)
+      .post('/api/git/branches/delete-many')
+      .send({ branches: names })
+      .expect(200);
+
+    expect(body.deleted).toBe(0);
+    expect((await recovery(repo)).points).toEqual([]);
+  });
+
+  it('leaves one when any of them went', async () => {
+    const repo = createRepoWithHistory();
+    branchWithWork(repo, 'feature/cart');
+    git(repo, 'branch', 'merged');
+
+    const { body } = await api(repo)
+      .post('/api/git/branches/delete-many')
+      .send({ branches: ['feature/cart', 'merged'] })
+      .expect(200);
+
+    expect(body.deleted).toBe(1);
+    const { removed } = await pointFor(repo, 'branch-delete');
+    expect(removed?.map((item) => [item.name, item.state])).toEqual([
+      ['feature/cart', 'present'],
+      ['merged', 'gone']
+    ]);
+  });
+
+  it('keeps the point unless the branch is certain to be where it was', async () => {
+    const repo = createRepoWithHistory();
+    branchWithWork(repo, 'holiday-menu');
+    const point = await captureRecoveryPoint(repo, {
+      operation: 'branch-delete',
+      label: 'Delete branch holiday-menu',
+      refs: ['refs/heads/holiday-menu']
+    });
+
+    // Git can report a failure after the branch has gone.
+    git(repo, 'branch', '-q', '-D', 'holiday-menu');
+    await forgetRefusedDeletion(repo, point, ['holiday-menu']);
+    expect((await recovery(repo)).points).toHaveLength(1);
+
+    git(repo, 'branch', 'holiday-menu', 'main');
+    await forgetRefusedDeletion(repo, point, ['holiday-menu']);
+    expect((await recovery(repo)).points).toHaveLength(1);
+  });
+});
+
+describe('a bulk discard', () => {
+  it('leads to the copies of its files for as long as they are kept', async () => {
+    const repo = createRepoWithHistory();
+    writeFile(repo, 'README.md', '# Edited and not committed\n');
+    await api(repo).post('/api/git/discard-all').send({ deleteUntracked: true }).expect(200);
+
+    const point = await pointFor(repo, 'discard-all');
+    expect(point.wayBack).toBe('recently-discarded');
+    expect(point.removed).toBeUndefined();
+    const { body: trash } = await api(repo).get('/api/git/trash').expect(200);
+    expect(trash.entries.map((entry: { path: string }) => entry.path)).toEqual(['README.md']);
+
+    // A reset would return none of them, so it is not offered as an undo.
+    const { body } = await api(repo).get('/api/git/checkpoints').expect(200);
+    expect(body.checkpoints).toEqual([]);
+
+    // The point outlives the copies by days, and copies made since are of
+    // something else.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * 60 * 60 * 1000 });
+    try {
+      expect((await pointFor(repo, 'discard-all')).wayBack).toBe('none');
+      writeFile(repo, 'README.md', '# Edited the day after\n');
+      await api(repo).post('/api/git/discard').send({ filePath: 'README.md' }).expect(200);
+      expect((await pointFor(repo, 'discard-all')).wayBack).toBe('none');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

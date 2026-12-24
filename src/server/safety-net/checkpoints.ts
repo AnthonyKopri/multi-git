@@ -12,9 +12,10 @@
 import path from 'node:path';
 
 import { tryGitCommand } from '../git/run';
-import { removesRefs } from './bring-back';
+import { undoneByReset } from './bring-back';
 import { captureRecoveryPoint } from './recovery';
-import type { RecoveryOperation } from '../../shared/recovery-types';
+import type { CaptureInput } from './recovery';
+import type { RecoveryOperation, RecoveryPoint } from '../../shared/recovery-types';
 
 export interface Checkpoint {
   id: string;
@@ -44,13 +45,11 @@ function newId(): string {
   return `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
-export interface CheckpointOptions {
+/** What the durable recovery point holds besides HEAD and the current branch. */
+export interface CheckpointOptions
+  extends Pick<CaptureInput, 'refs' | 'knownRefs' | 'stashRef' | 'remote'> {
   /** Classifies the durable recovery point. Omit for the in-memory undo only. */
   operation?: RecoveryOperation;
-  /** Refs beyond HEAD and the current branch that the operation could move. */
-  refs?: readonly string[];
-  /** A stash commit the operation would otherwise drop. */
-  stashRef?: string;
 }
 
 /**
@@ -58,23 +57,26 @@ export interface CheckpointOptions {
  *
  * Silently does nothing in a repository with no commits, where there is no
  * HEAD to return to. Passing an `operation` also writes a durable recovery
- * point, which is what survives a restart. For an operation that removes
- * something rather than moves HEAD, that point is all it writes, and it is
- * written with or without a HEAD.
+ * point, which is what survives a restart. For an operation that a reset does
+ * not undo, that point is all it writes, and it is written with or without a
+ * HEAD. It is returned, for a caller that has to take it back.
  */
 export async function captureCheckpoint(
   repoPath: string,
   label: string,
   options: CheckpointOptions = {}
-): Promise<void> {
+): Promise<RecoveryPoint | null> {
+  const { operation, ...recorded } = options;
+
   // Everything in this list is undone by resetting the branch to HEAD as it
-  // was. That returns neither a deleted branch nor a dropped stash, so those
-  // are left out: the recovery point below is what brings them back.
-  if (options.operation === undefined || !removesRefs(options.operation)) {
+  // was. That returns no deleted branch, dropped stash or removed remote, and
+  // no discarded file, so those are left out: the recovery point below is what
+  // brings them back, or says where to.
+  if (operation === undefined || undoneByReset(operation)) {
     const result = await tryGitCommand(repoPath, ['rev-parse', 'HEAD']);
     const head = result?.stdout.trim();
     if (!head) {
-      return;
+      return null;
     }
 
     const stack = checkpointsByRepo.get(key(repoPath)) ?? [];
@@ -82,20 +84,9 @@ export async function captureCheckpoint(
     checkpointsByRepo.set(key(repoPath), stack.slice(0, MAX_CHECKPOINTS));
   }
 
-  if (options.operation !== undefined) {
-    const input: Parameters<typeof captureRecoveryPoint>[1] = {
-      operation: options.operation,
-      label
-    };
-    if (options.refs !== undefined) {
-      input.refs = options.refs;
-    }
-    if (options.stashRef !== undefined) {
-      input.stashRef = options.stashRef;
-    }
-
-    await captureRecoveryPoint(repoPath, input);
-  }
+  return operation === undefined
+    ? null
+    : captureRecoveryPoint(repoPath, { ...recorded, operation, label });
 }
 
 export function listCheckpoints(repoPath: string): ClientCheckpoint[] {

@@ -29,9 +29,12 @@ const dialogs = vi.hoisted(() => ({
 
 const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 
+const hub = vi.hoisted(() => ({ openRepoHub: vi.fn() }));
+
 vi.mock('../src/renderer/api/endpoints', () => endpoints);
 vi.mock('../src/renderer/ui/dialogs', () => dialogs);
 vi.mock('../src/renderer/ui/toast', () => toast);
+vi.mock('../src/renderer/features/repo-hub', () => hub);
 vi.mock('../src/renderer/ui/log', () => ({ logToTerminal: vi.fn() }));
 
 /** The commit main was at, which is the one every button used to name. */
@@ -88,6 +91,36 @@ const threeBranches = (...now: Partial<RemovedItem>[]): ListedRecoveryPoint =>
       branch('fix/hours', HOURS, now[1]),
       branch('holiday-menu', MENU, now[2])
     ]
+  });
+
+/** A remote's branch, which comes back as a local one. */
+const pruned = (name: string, oid: string, now: Partial<RemovedItem> = {}): RemovedItem => ({
+  ...branch(name, oid, now),
+  remoteBranch: `origin/${name}`
+});
+
+const prunedMenu = (now: Partial<RemovedItem> = {}): ListedRecoveryPoint =>
+  point({
+    operation: 'remote-prune',
+    label: 'Pruned 1 stale ref(s) from origin',
+    remote: { name: 'origin' },
+    removed: [pruned('holiday-menu', MENU, now)]
+  });
+
+const ADDRESS = 'https://example.com/shop/web.git';
+
+const removedRemote = (now: Partial<ListedRecoveryPoint> = {}): ListedRecoveryPoint =>
+  point({
+    operation: 'remote-remove',
+    label: 'Removed remote origin',
+    remote: {
+      name: 'origin',
+      settings: { url: [ADDRESS], fetch: ['+refs/heads/*:refs/remotes/origin/*'] },
+      followers: { main: ['refs/heads/main'] }
+    },
+    remoteState: 'gone',
+    removed: [pruned('fix/hours', HOURS), pruned('holiday-menu', MENU)],
+    ...now
   });
 
 /** Mounts the real markup and lists these points in it. */
@@ -309,6 +342,268 @@ describe('the row of a dropped stash', () => {
     await click('copy');
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
       `git stash store -m "Recovered stash bbbbbbbb" ${MENU}`
+    );
+  });
+});
+
+describe("the row of a remote's branches that were pruned", () => {
+  it('names the branch as the remote had it, and offers no reset', async () => {
+    await mount(prunedMenu());
+
+    expect(actionsOf()).toEqual(['bring-back', 'branch', 'copy', 'forget']);
+    expect(button('bring-back').title).toBe('Bring back origin/holiday-menu');
+    expect(smallPrint()).toContain('origin/holiday-menu at bbbbbbbb');
+    expect(smallPrint()).not.toContain('aaaaaaaa');
+  });
+
+  it('says that it comes back as a local branch, and asks for that', async () => {
+    await mount(prunedMenu());
+    await click('bring-back');
+
+    expect(asked()).toEqual({
+      title: 'Bring back origin/holiday-menu',
+      message:
+        'Bring back the remote branch origin/holiday-menu at bbbbbbbb?\n\nIt comes back as the local branch holiday-menu, at that commit. The branch you are on and your files stay as they are.',
+      confirmLabel: 'Bring back',
+      danger: false
+    });
+    expect(endpoints.bringBack).toHaveBeenCalledExactlyOnceWith('point-1', {
+      branches: ['origin/holiday-menu'],
+      stash: false
+    });
+
+    await click('copy');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`git branch holiday-menu ${MENU}`);
+  });
+
+  it('lists several, and says the same of each', async () => {
+    await mount(
+      point({
+        operation: 'remote-prune',
+        label: 'Pruned 2 stale ref(s) from origin',
+        removed: [pruned('fix/hours', HOURS), pruned('holiday-menu', MENU)]
+      })
+    );
+    button('toggle-items').click();
+    expect(labels()).toEqual([
+      'Pruned 2 stale ref(s) from origin',
+      'origin/fix/hours',
+      'origin/holiday-menu'
+    ]);
+
+    await click('bring-back');
+    expect(asked()).toMatchObject({
+      title: 'Bring back 2 branches',
+      message:
+        'Bring back 2 branches?\n\norigin/fix/hours at dddddddd\norigin/holiday-menu at bbbbbbbb\n\nEach one comes back as a local branch, at its commit. The branch you are on and your files stay as they are.'
+    });
+  });
+
+  it('says which local branch has the name, and offers another one', async () => {
+    dialogs.promptDialog.mockResolvedValue('menu-again');
+    await mount(prunedMenu({ state: 'replaced', currentOid: MAIN }));
+    expect(smallPrint()).toContain('holiday-menu already exists at aaaaaaaa');
+
+    await click('bring-back');
+
+    expect(asked()).toMatchObject({
+      title: 'holiday-menu already exists',
+      message:
+        'There is already a branch named holiday-menu, at aaaaaaaa. It stays as it is.\n\nTo get origin/holiday-menu back, create a branch at bbbbbbbb under another name.'
+    });
+    expect(endpoints.recoveryBranch).toHaveBeenCalledExactlyOnceWith(MENU, 'menu-again');
+    expect(endpoints.bringBack).not.toHaveBeenCalled();
+  });
+});
+
+describe('the row of a removed remote', () => {
+  it('leads with adding it again, and offers no reset', async () => {
+    await mount(removedRemote());
+
+    expect(labels()).toEqual(['Removed remote origin']);
+    expect(actionsOf()).toEqual(['toggle-items', 'bring-back', 'copy', 'forget']);
+    expect(button('bring-back').title).toBe('Bring back the remote origin');
+    expect(smallPrint()).toContain('2 branches');
+    expect(smallPrint()).toContain(ADDRESS);
+  });
+
+  it('says what comes back with it, then asks for the remote and nothing else', async () => {
+    await mount(removedRemote());
+    await click('bring-back');
+
+    expect(asked()).toEqual({
+      title: 'Bring back the remote origin',
+      message: `Add the remote origin again, at ${ADDRESS}?\n\nIts 2 branches come back at the commits they had. Local branches that followed it follow it again. Nothing is downloaded or sent, and the branch you are on and your files stay as they are.`,
+      confirmLabel: 'Bring back',
+      danger: false
+    });
+    expect(endpoints.bringBack).toHaveBeenCalledExactlyOnceWith('point-1', { remote: true });
+    expect(endpoints.recoveryRestore).not.toHaveBeenCalled();
+    expect(refreshAll).toHaveBeenCalled();
+    expect(toast.showToast).toHaveBeenCalledWith('What the server said.', 'success', 9000);
+  });
+
+  it('says what was not saved with it', async () => {
+    await mount(
+      removedRemote({
+        remote: {
+          name: 'origin',
+          settings: { url: [ADDRESS] },
+          leftOut: ['sign-in', 'proxy']
+        },
+        removed: [pruned('holiday-menu', MENU, { state: 'collected' })]
+      })
+    );
+    await click('bring-back');
+
+    expect(asked().message).toBe(
+      [
+        `Add the remote origin again, at ${ADDRESS}?`,
+        'Git has cleaned up the commits of its branches. A fetch gets back what the server still has. Nothing is downloaded or sent, and the branch you are on and your files stay as they are.',
+        'The sign-in in its address was not saved, so Git may ask you for it. Settings that can hold a password or a command were not saved: proxy.'
+      ].join('\n\n')
+    );
+  });
+
+  it('opens into its branches, and gives back one of them as a local branch', async () => {
+    await mount(removedRemote());
+    button('toggle-items').click();
+    expect(labels()).toEqual(['Removed remote origin', 'origin/fix/hours', 'origin/holiday-menu']);
+
+    await click('bring-back', 2);
+    expect(asked().title).toBe('Bring back origin/holiday-menu');
+    expect(endpoints.bringBack).toHaveBeenCalledExactlyOnceWith('point-1', {
+      branches: ['origin/holiday-menu'],
+      stash: false
+    });
+  });
+
+  it('switches the button off once the remote is there again', async () => {
+    await mount(removedRemote({ remoteState: 'present' }));
+
+    expect(button('bring-back').disabled).toBe(true);
+    expect(button('bring-back').title).toBe('Nothing to bring back: already set up');
+    // Git would refuse the command, because the name is in use.
+    expect(actionsOf()).not.toContain('copy');
+    // A fetch does not return a branch that the server has deleted since.
+    expect(smallPrint()).toContain('already set up · 2 of 2 branches left to bring back');
+  });
+
+  it('leads to Remotes when another remote has the name', async () => {
+    await mount(removedRemote({ remoteState: 'replaced' }));
+    expect(smallPrint()).toContain('there is another remote named origin');
+    await click('bring-back');
+
+    expect(asked()).toEqual({
+      title: 'origin already exists',
+      message: `There is already a remote named origin. It stays as it is.\n\nTo get the removed one back as well, add ${ADDRESS} under another name in Repository → Remotes.`,
+      confirmLabel: 'Open Remotes',
+      danger: false
+    });
+    expect(hub.openRepoHub).toHaveBeenCalledExactlyOnceWith('remotes');
+    expect(endpoints.bringBack).not.toHaveBeenCalled();
+  });
+
+  it('copies commands only when every shell reads the address the same', async () => {
+    await mount(removedRemote());
+    await click('copy');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      `git remote add origin ${ADDRESS}\ngit fetch origin`
+    );
+
+    const remote = { name: 'origin', settings: { url: ['/srv/$(id)/web.git'] } };
+    await mount(removedRemote({ remote }));
+    expect(actionsOf()).not.toContain('copy');
+  });
+});
+
+describe('the row of an operation whose way back is elsewhere', () => {
+  const isOpen = (): boolean =>
+    !(document.getElementById('recovery-modal') as HTMLElement).classList.contains('hidden');
+
+  /** As it is while the window is in use. */
+  function openWindow(): void {
+    document.getElementById('recovery-modal')?.classList.remove('hidden');
+  }
+
+  const elsewhere: [ListedRecoveryPoint['wayBack'], Partial<ListedRecoveryPoint>, string][] = [
+    [
+      'submodules',
+      { operation: 'submodule-deinit', label: 'Deinitialized libs/child' },
+      'committed work comes back in Repository → Submodules'
+    ],
+    // What a remote that an earlier version removed looks like.
+    [
+      'remotes',
+      { operation: 'remote-remove', label: 'Removed remote origin', removed: [] },
+      'add it again in Repository → Remotes, its address was not recorded'
+    ]
+  ];
+
+  it.each(elsewhere)('names %s and leads there, not to a reset', async (tab, now, note) => {
+    await mount(point({ ...now, wayBack: tab }));
+    openWindow();
+
+    expect(actionsOf()).toEqual(['open-place', 'forget']);
+    expect(smallPrint()).toContain(note);
+
+    await click('open-place');
+    expect(isOpen()).toBe(false);
+    expect(hub.openRepoHub).toHaveBeenCalledExactlyOnceWith(tab);
+  });
+
+  it('still lists the branches of a remote whose address could not be recorded', async () => {
+    await mount(removedRemote({ remoteState: undefined, wayBack: 'remotes' }));
+
+    expect(actionsOf()).toEqual(['toggle-items', 'open-place', 'forget']);
+    button('toggle-items').click();
+    expect(actionsOf(1)).toEqual(['bring-back', 'branch', 'copy']);
+  });
+
+  const discard = (wayBack: ListedRecoveryPoint['wayBack']): ListedRecoveryPoint =>
+    point({ operation: 'discard-all', label: 'Discard all working-tree changes', wayBack });
+
+  it('unfolds the list of discarded files', async () => {
+    await mount(discard('recently-discarded'));
+    openWindow();
+    const { isSideCollapsed, setSideCollapsed } = await import('../src/renderer/ui/panes');
+    const section = document.querySelector('[data-section="safety-net"]') as HTMLElement;
+    section.classList.add('collapsed');
+    setSideCollapsed('sidebar', true);
+
+    expect(actionsOf()).toEqual(['open-place', 'forget']);
+    expect(smallPrint()).toContain('copies are in Safety Net → Recently Discarded for 24 hours');
+    await click('open-place');
+
+    expect(isOpen()).toBe(false);
+    expect(isSideCollapsed('sidebar')).toBe(false);
+    expect(section.classList.contains('collapsed')).toBe(false);
+  });
+
+  it('says why the files cannot be shown in Simple mode', async () => {
+    await mount(discard('recently-discarded'));
+    openWindow();
+    document.body.classList.add('simple-mode');
+    try {
+      await click('open-place');
+    } finally {
+      document.body.classList.remove('simple-mode');
+    }
+
+    expect(isOpen()).toBe(true);
+    expect(toast.showToast).toHaveBeenCalledWith(
+      expect.stringMatching(/Simple mode hides/),
+      'info',
+      9000
+    );
+  });
+
+  it('leads nowhere once the copies are gone, and says so', async () => {
+    await mount(discard('none'));
+
+    expect(actionsOf()).toEqual(['forget']);
+    expect(smallPrint()).toContain(
+      'no copies left in Recently Discarded, which keeps them for 24 hours'
     );
   });
 });

@@ -614,10 +614,10 @@ export const actions: Action[] = [
   ),
   write(
     'recover-deleted',
-    'Bring back deleted branches or a dropped stash',
+    'Bring back deleted branches, a stash or a remote',
     'Recovery',
     '/api/git/recovery/bring-back',
-    'Recreate deleted branches, or put a dropped stash back. Nothing else moves or is overwritten.',
+    'Recreate deleted branches, put a dropped stash back, or add a removed remote again. Nothing else moves or is overwritten.',
     [
       field('pointId', 'Recovery point ID'),
       list('branches', 'Only these branches, one per line (blank for everything)', true)

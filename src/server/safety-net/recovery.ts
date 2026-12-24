@@ -19,7 +19,11 @@ import path from 'node:path';
 import { writeJsonAtomic } from '../fs/atomic';
 import { tryGitCommand } from '../git/run';
 import { readConfig } from '../config/store';
-import type { RecoveryOperation, RecoveryPoint } from '../../shared/recovery-types';
+import type {
+  RecordedRemote,
+  RecoveryOperation,
+  RecoveryPoint
+} from '../../shared/recovery-types';
 import { reportServerProblem } from '../logs';
 
 /** Default retention. Long enough to cover a weekend and a Monday morning. */
@@ -117,8 +121,15 @@ export interface CaptureInput {
   label: string;
   /** Extra refs the operation could move, beyond HEAD and the current branch. */
   refs?: readonly string[];
+  /**
+   * More of them, by full name and with the commit each one is at. For a set
+   * that was read in one go, because `refs` costs a git process for each.
+   */
+  knownRefs?: Readonly<Record<string, string>>;
   /** A stash commit the operation would otherwise drop. */
   stashRef?: string;
+  /** The remote it removes, or whose branches it prunes. */
+  remote?: RecordedRemote;
   retentionDays?: number;
 }
 
@@ -155,8 +166,9 @@ export async function captureRecoveryPoint(
         refs[ref] = oid;
       }
     }
+    Object.assign(refs, input.knownRefs);
 
-    if (Object.keys(refs).length === 0 && !input.stashRef) {
+    if (Object.keys(refs).length === 0 && !input.stashRef && !input.remote) {
       return null;
     }
 
@@ -175,6 +187,9 @@ export async function captureRecoveryPoint(
 
     if (input.stashRef !== undefined && input.stashRef !== '') {
       point.stashRef = input.stashRef;
+    }
+    if (input.remote !== undefined) {
+      point.remote = input.remote;
     }
 
     const file = await journalPath(repoPath);

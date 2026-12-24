@@ -219,7 +219,7 @@ describe('the terminal UI', () => {
     // first of all the way back.
     await ui.press('\r');
     const opened = await ui.until((text) => text.includes('operation: branch-delete'), 'the point');
-    expect(opened).toContain('› Bring back deleted branches or a dropped stash');
+    expect(opened).toContain('› Bring back deleted branches, a stash or a remote');
     const id = /\bid: (\S+)/.exec(opened)?.[1] ?? 'no id on the screen';
 
     await ui.press('\r');
@@ -236,6 +236,46 @@ describe('the terminal UI', () => {
     await ui.until((text) => text.includes('Brought back holiday-menu at'), 'the result');
     expect(git(repo, 'rev-parse', 'holiday-menu').trim()).toBe(tip);
     expect(git(repo, 'rev-parse', 'HEAD').trim()).toBe(main);
+  });
+
+  it('leads from a recovery point to whatever has the way back', async () => {
+    const repo = repoWithChange();
+    git(repo, 'remote', 'add', 'origin', 'https://example.com/shop/web.git');
+    for (const [method, url, body] of [
+      ['DELETE', '/api/remotes', { name: 'origin' }],
+      ['POST', '/api/git/discard-all', { deleteUntracked: true }]
+    ] as const) {
+      const response = await fetch(`${origin}${url}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'x-repo-path': repo },
+        body: JSON.stringify(body)
+      });
+      expect(response.ok).toBe(true);
+    }
+
+    const ui = await start(repo);
+    await ui.until((text) => text.includes('Working tree clean'), 'the changes list');
+    await ui.press(':');
+    await ui.until((text) => text.includes('Find an action'), 'the palette');
+    await ui.press('recover');
+    await ui.until((text) => text.includes('› Safety Net and recovery'), 'the match');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› Discard all working-tree changes'), 'the points');
+
+    // The files are in another list, and this is the way to it.
+    await ui.press('\r');
+    const discard = await ui.until((text) => text.includes('operation: discard-all'), 'the discard');
+    expect(discard).toContain('› Discarded files');
+    await ui.press('\r');
+    await ui.until((text) => text.includes('› change.txt'), 'the copy of the file');
+
+    await ui.press('\x1b');
+    await ui.until((text) => text.includes('operation: discard-all'), 'the discard again');
+    await ui.press('\x1b');
+    await ui.until((text) => text.includes('Removed remote origin'), 'the points again');
+    await ui.press('j', '\r');
+    const removed = await ui.until((text) => text.includes('operation: remote-remove'), 'the remote');
+    expect(removed).toContain('› Bring back deleted branches, a stash or a remote');
   });
 });
 

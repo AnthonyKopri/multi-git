@@ -242,7 +242,7 @@ async function confirmPrune(remote: RemoteInfo): Promise<void> {
   // Shown before, not after. A remote-tracking ref is the only local record
   // that a branch existed once its remote is gone.
   const { confirmed } = await confirmDialog(
-    `These ${preview.staleRefs.length} remote-tracking branch(es) no longer exist on ${remote.name} and will be removed:\n\n${preview.staleRefs.join('\n')}`,
+    `These ${preview.staleRefs.length} remote-tracking branch(es) no longer exist on ${remote.name} and will be removed:\n\n${preview.staleRefs.join('\n')}\n\nA recovery point is saved first, so Safety Net can bring each one back as a local branch.`,
     { title: 'Prune remote-tracking branches', confirmLabel: 'Prune', danger: true }
   );
 
@@ -257,7 +257,7 @@ async function confirmPrune(remote: RemoteInfo): Promise<void> {
 
 async function confirmRemove(remote: RemoteInfo): Promise<void> {
   const { confirmed } = await confirmDialog(
-    `Remove the remote "${remote.name}"? Its remote-tracking branches go with it. A recovery point is saved first.`,
+    `Remove the remote "${remote.name}"? Its remote-tracking branches go with it.\n\nA recovery point is saved first, so Safety Net can bring both back. A sign-in in its address is not saved.`,
     { title: 'Remove remote', confirmLabel: 'Remove', danger: true }
   );
 

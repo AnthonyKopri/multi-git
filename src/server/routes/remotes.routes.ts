@@ -7,13 +7,15 @@
 //
 // Removing a remote and pruning one both destroy something git cannot get back
 // — the remote-tracking refs are the only local record that a branch existed
-// once its remote is gone — so both capture a recovery point first.
+// once its remote is gone — so both capture a recovery point first, with those
+// refs in it.
 import { Router } from 'express';
 
 import { requireRepoPath } from '../middleware/repo-path';
 import { HttpError } from '../middleware/error-handler';
 import { withRepoLock } from '../git/lock';
 import { captureCheckpoint } from '../safety-net/checkpoints';
+import { recordPruned, recordRemote } from '../safety-net/removed-remote';
 import { operations } from '../operations/registry';
 import { ensureAgentForRepo } from '../ssh/agent-session';
 import { runGitCommand } from '../git/run';
@@ -23,6 +25,7 @@ import {
   previewRemotePrune,
   pruneRemote,
   removeRemote,
+  requireRemote,
   setDefaultPushRemote,
   testRemote,
   updateRemote
@@ -138,11 +141,13 @@ remotesRouter.delete(
     const removed = await withRepoLock(repoPath, async () => {
       // Before, not after: once the remote is gone its tracking refs go with
       // it, and the checkpoint is the only way back to knowing they existed.
-      await captureCheckpoint(repoPath, `Removed remote ${String(name)}`, {
-        operation: 'remote-remove'
+      const remote = await requireRemote(repoPath, name);
+      await captureCheckpoint(repoPath, `Removed remote ${remote.name}`, {
+        operation: 'remote-remove',
+        ...(await recordRemote(repoPath, remote.name))
       });
 
-      return removeRemote(repoPath, name);
+      return removeRemote(repoPath, remote.name);
     });
 
     res.json({ success: true, removed, remotes: await listRemotes(repoPath) });
@@ -170,15 +175,21 @@ remotesRouter.post(
     // stale, and the record should say what was actually deleted.
     const preview = await previewRemotePrune(repoPath, name);
 
-    await withRepoLock(repoPath, async () => {
-      await captureCheckpoint(
-        repoPath,
-        `Pruned ${preview.staleRefs.length} stale ref(s) from ${preview.remote}`,
-        { operation: 'remote-prune', refs: preview.staleRefs }
-      );
+    // With nothing stale there is nothing to delete, and nothing to record.
+    if (preview.staleRefs.length > 0) {
+      await withRepoLock(repoPath, async () => {
+        await captureCheckpoint(
+          repoPath,
+          `Pruned ${preview.staleRefs.length} stale ref(s) from ${preview.remote}`,
+          {
+            operation: 'remote-prune',
+            ...(await recordPruned(repoPath, preview.remote, preview.staleRefs))
+          }
+        );
 
-      await pruneRemote(repoPath, name);
-    });
+        await pruneRemote(repoPath, name);
+      });
+    }
 
     res.json({ success: true, pruned: preview.staleRefs });
   }

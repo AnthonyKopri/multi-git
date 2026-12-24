@@ -645,8 +645,11 @@ export const recoveryBranch = (oid: string, branchName: string) =>
     body: { oid, branchName }
   });
 
-/** Recreates deleted branches and relists a dropped stash. Moves nothing. */
-export const bringBack = (pointId: string, items: { branches: string[]; stash: boolean }) =>
+/** Recreates deleted branches, relists a dropped stash or adds a remote again. Moves nothing. */
+export const bringBack = (
+  pointId: string,
+  items: { branches: string[]; stash: boolean } | { remote: true }
+) =>
   api.post<BringBackResponse>('/api/git/recovery/bring-back', { body: { pointId, ...items } });
 
 export const recoveryRestore = (pointId: string, ref: string) =>

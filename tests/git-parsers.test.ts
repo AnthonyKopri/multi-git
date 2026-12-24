@@ -4,7 +4,12 @@ import { parsePorcelainStatus, unquoteGitPath } from '../src/server/git/status';
 import { parseGitDiffText } from '../src/server/git/diff';
 import { parseConflictBlocks } from '../src/server/git/conflicts';
 import { parseBlameOutput } from '../src/server/git/blame';
-import { getToggledRemoteUrl, isLikelyHttpRemote, parseRemoteUrl } from '../src/server/git/remote';
+import {
+  getToggledRemoteUrl,
+  isLikelyHttpRemote,
+  parseRemoteUrl,
+  withoutSignIn
+} from '../src/server/git/remote';
 
 describe('unquoteGitPath', () => {
   it('leaves an ordinary path untouched', () => {
@@ -423,6 +428,59 @@ describe('getToggledRemoteUrl', () => {
     expect(getToggledRemoteUrl('ssh://git@github.com:2222/owner/repo.git')).toBeNull();
     expect(getToggledRemoteUrl('/srv/git/local.git')).toBeNull();
     expect(getToggledRemoteUrl('')).toBeNull();
+  });
+});
+
+describe('withoutSignIn', () => {
+  it.each([
+    // The token as a password, as a name on its own, and in a query.
+    ['https://shop:token@example.com/shop/web.git', 'https://example.com/shop/web.git'],
+    ['https://token@example.com/shop/web.git', 'https://example.com/shop/web.git'],
+    ['https://example.com/shop/web.git?token=token', 'https://example.com/shop/web.git'],
+    ['HTTPS://shop:to@ken@example.com:8443/web.git', 'HTTPS://example.com:8443/web.git'],
+    ['ftp://shop:token@[::1]:21/web.git', 'ftp://[::1]:21/web.git'],
+    // Over SSH the name says whose account it is, and only a password goes.
+    ['ssh://git:token@example.com:2222/web.git', 'ssh://git@example.com:2222/web.git'],
+    ['gcrypt::https://shop:token@example.com/web', 'gcrypt::https://example.com/web']
+  ])('takes the sign-in out of %s', (url, expected) => {
+    expect(withoutSignIn(url)).toBe(expected);
+  });
+
+  it.each([
+    'https://github.com/owner/repo.git',
+    'https://example.com/~shop/web@2.git',
+    'https://mirror.example.com/https://github.com/owner/repo.git',
+    'git@github.com:owner/repo.git',
+    'ssh://git@github.com:2222/owner/repo.git',
+    'codecommit::eu-west-1://profile@web',
+    'gcrypt::git@example.com:shop/web.git',
+    '../shop@home.git',
+    '/srv/git/shop@home.git',
+    'C:\\repos\\shop@home',
+    'file:///C:/repos/shop@home',
+    ''
+  ])('leaves %s as it is', (url) => {
+    expect(withoutSignIn(url)).toBe(url);
+  });
+
+  it.each([
+    // Each of these has a character in the token that had to be escaped.
+    'https://shop:to/ken@example.com/web.git',
+    'https://shop:to#ken@example.com/web.git',
+    'https://to?ken@example.com/web.git',
+    'https://shop:12/34@example.com/web.git',
+    'https://shop:to@k/en@example.com/web.git',
+    'ssh://git:to/ken@example.com/web.git',
+    'shop:token@example.com/web.git',
+    // Mistyped, so it is read as no address at all.
+    'https:/shop:token@example.com/web.git',
+    ' https://shop:token@example.com/web.git',
+    '"https://shop:token@example.com/web.git"',
+    // A second address in the path, as some mirrors have it.
+    'https://mirror.example.com/https://shop:token@example.com/web.git',
+    'https://mirror.example.com/https://token@example.com/web.git'
+  ])('gives up on %s rather than keep a part of the token', (url) => {
+    expect(withoutSignIn(url)).toBeNull();
   });
 });
 

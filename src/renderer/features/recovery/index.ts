@@ -6,10 +6,12 @@
 // outside Multi-Git entirely.
 //
 // What a point offers depends on what its operation did. One that removed a
-// branch or a stash offers to bring it back, and one that moved the branch
-// offers to move it back. Only the second is destructive, and it says so. Every
-// row can also start a branch at the commit it recorded, because that recovers
+// branch, a stash or a remote offers to bring it back, and one that moved the
+// branch offers to move it back. Only the second is destructive, and it says
+// so. A row for a commit can also start a branch there, because that recovers
 // work without moving anything the user is currently standing on.
+//
+// Where neither helps, the row leads to the part of the app that does.
 import * as api from '../../api/endpoints';
 import { errorMessage, isStale } from '../../api/client';
 import type { Elements } from '../../dom/elements';
@@ -19,11 +21,17 @@ import { showToast } from '../../ui/toast';
 import { logToTerminal } from '../../ui/log';
 import { withButtonBusy } from '../../ui/busy';
 import { formatRelativeTime } from '../../ui/format';
+import { isSimpleMode } from '../../ui/appearance';
+import { setSideCollapsed } from '../../ui/panes';
+import { setSectionCollapsed } from '../../ui/sections';
+import { openRepoHub } from '../repo-hub';
 import type {
   BringBackResult,
   ListedRecoveryPoint,
+  RecordedRemote,
   ReflogEntry,
-  RemovedItem
+  RemovedItem,
+  WayBack
 } from '../../../shared/recovery-types';
 import { focusFirst } from '../../ui/focus';
 
@@ -64,6 +72,23 @@ function actionButton(
     // The glyph is text to a screen reader, which would read its name out.
     attrs: { type: 'button', 'aria-label': title },
     children: [icon(glyph, 14)]
+  });
+}
+
+/** What a row is mainly for, with its name on it. */
+function mainButton(
+  action: string,
+  glyph: string,
+  text: string,
+  title: string,
+  data: Record<string, string> = {}
+): HTMLButtonElement {
+  return el('button', {
+    className: 'btn btn-secondary btn-sm',
+    title,
+    data: { ...data, action },
+    attrs: { type: 'button', 'aria-label': title },
+    children: [icon(glyph, 14), el('span', { text })]
   });
 }
 
@@ -142,7 +167,7 @@ const isGone = (item: RemovedItem): boolean => item.state === 'gone';
 
 /** The branch's name, or the stash's message. */
 function itemName(item: RemovedItem): string {
-  return item.name === '' ? `stash ${shortOid(item.oid)}` : item.name;
+  return item.name === '' ? `stash ${shortOid(item.oid)}` : (item.remoteBranch ?? item.name);
 }
 
 /** Why an item cannot simply be brought back. Empty when it can. */
@@ -153,23 +178,28 @@ function obstacle(item: RemovedItem): string {
     case 'present':
       return item.kind === 'stash' ? 'already in the list' : 'already exists';
     case 'replaced':
-      return `already exists at ${shortOid(item.currentOid ?? '')}`;
+      // For a remote's branch, it is the local one that is in the way.
+      return `${item.remoteBranch === undefined ? '' : `${item.name} `}already exists at ${shortOid(item.currentOid ?? '')}`;
     case 'collected':
       return 'cleaned up by Git';
   }
 }
 
+const countBranches = (count: number): string => `${count} ${count === 1 ? 'branch' : 'branches'}`;
+
 /** "holiday-menu", "the stash", "3 branches", "1 branch and the stash". */
-function nameItems(items: readonly Pick<RemovedItem, 'kind' | 'name'>[]): string {
+function nameItems(
+  items: readonly (Pick<BringBackResult, 'kind' | 'name'> & Pick<RemovedItem, 'remoteBranch'>)[]
+): string {
   const branches = items.filter((item) => item.kind === 'branch');
   const [only] = branches;
   if (only !== undefined && items.length === 1) {
-    return only.name;
+    return only.remoteBranch ?? only.name;
   }
 
   const parts: string[] = [];
   if (branches.length > 0) {
-    parts.push(`${branches.length} ${branches.length === 1 ? 'branch' : 'branches'}`);
+    parts.push(countBranches(branches.length));
   }
   if (items.length > branches.length) {
     parts.push('the stash');
@@ -190,20 +220,14 @@ function bringBackButton(items: readonly RemovedItem[]): HTMLButtonElement {
 
   let title: string;
   if (single?.state === 'replaced') {
-    title = `Bring back ${single.name} under another name`;
+    title = `Bring back ${itemName(single)} under another name`;
   } else if (gone.length === 0) {
     title = `Nothing to bring back${single ? `: ${obstacle(single)}` : ''}`;
   } else {
     title = `Bring back ${nameItems(gone)}`;
   }
 
-  const button = el('button', {
-    className: 'btn btn-secondary btn-sm',
-    title,
-    data: { action: 'bring-back' },
-    attrs: { type: 'button', 'aria-label': title },
-    children: [icon('undo', 14), el('span', { text: 'Bring back' })]
-  });
+  const button = mainButton('bring-back', 'undo', 'Bring back', title);
   button.disabled = gone.length === 0 && single?.state !== 'replaced';
   return button;
 }
@@ -240,6 +264,27 @@ function describeToggle(button: HTMLButtonElement, open: boolean): void {
   button.replaceChildren(icon(open ? 'expand_less' : 'expand_more', 14));
 }
 
+/** A row for a whole point, which opens into one for each of its items. */
+function buildOpeningRows(
+  point: ListedRecoveryPoint,
+  meta: readonly string[],
+  actions: readonly HTMLElement[]
+): HTMLLIElement[] {
+  const open = expanded.has(point.id);
+  const toggle = actionButton('toggle-items', 'expand_more', 'List each one');
+  describeToggle(toggle, open);
+
+  return [
+    buildRow({
+      data: { pointId: point.id },
+      label: point.label,
+      meta,
+      actions: [...((point.removed ?? []).length > 0 ? [toggle] : []), ...actions, forgetButton()]
+    }),
+    ...(open ? buildItemRows(point) : [])
+  ];
+}
+
 /**
  * A point whose operation removed something. No reset is offered here: it
  * would return none of it, and would take newer commits off the branch.
@@ -264,7 +309,7 @@ function buildRemovedRows(
             ? [recordedWhen(point), 'nothing to bring back', expiry(point)]
             : [
                 recordedWhen(point),
-                `${item.kind === 'stash' ? 'stash' : item.name} at ${shortOid(item.oid)}`,
+                `${item.kind === 'stash' ? 'stash' : itemName(item)} at ${shortOid(item.oid)}`,
                 obstacle(item),
                 expiry(point),
                 item.kind === 'stash' ? item.name : item.subject
@@ -275,32 +320,115 @@ function buildRemovedRows(
   }
 
   const gone = removed.filter(isGone).length;
-  const open = expanded.has(point.id);
-  const toggle = actionButton('toggle-items', 'expand_more', 'List each one');
-  describeToggle(toggle, open);
+  return buildOpeningRows(
+    point,
+    [
+      recordedWhen(point),
+      gone === removed.length ? '' : `${gone} of ${removed.length} left to bring back`,
+      expiry(point),
+      removed.map(itemName).join(', ')
+    ],
+    [
+      bringBackButton(removed),
+      actionButton('copy', 'content_copy', 'Copy the equivalent git commands')
+    ]
+  );
+}
 
-  return [
-    buildRow({
-      data: { pointId: point.id },
-      label: point.label,
-      meta: [
-        recordedWhen(point),
-        gone === removed.length ? '' : `${gone} of ${removed.length} left to bring back`,
-        expiry(point),
-        removed.map(itemName).join(', ')
-      ],
-      actions: [
-        toggle,
-        bringBackButton(removed),
-        actionButton('copy', 'content_copy', 'Copy the equivalent git commands'),
-        forgetButton()
-      ]
-    }),
-    ...(open ? buildItemRows(point) : [])
-  ];
+// ---------- a removed remote ----------
+
+const addressOf = (remote: RecordedRemote): string => remote.settings?.['url']?.[0] ?? '';
+
+/**
+ * A removed remote. It comes back whole, and its branches are listed under it
+ * for the times when one of them is all that is wanted.
+ */
+function buildRemoteRows(point: ListedRecoveryPoint, remote: RecordedRemote): HTMLLIElement[] {
+  const branches = point.removed ?? [];
+  const gone = branches.filter(isGone).length;
+  const isBack = point.remoteState === 'present';
+  const isTaken = point.remoteState === 'replaced';
+
+  let title = `Bring back the remote ${remote.name}`;
+  let note = branches.length > 0 ? countBranches(branches.length) : '';
+  if (isBack || isTaken) {
+    title = isBack
+      ? 'Nothing to bring back: already set up'
+      : `Bring back the remote ${remote.name} under another name`;
+    note = [
+      isBack ? 'already set up' : `there is another remote named ${remote.name}`,
+      gone > 0 ? `${gone} of ${countBranches(branches.length)} left to bring back` : ''
+    ]
+      .filter((part) => part !== '')
+      .join(' · ');
+  }
+
+  const button = mainButton('bring-back', 'undo', 'Bring back', title);
+  button.disabled = isBack;
+
+  return buildOpeningRows(
+    point,
+    [recordedWhen(point), note, expiry(point), addressOf(remote)],
+    [
+      button,
+      // Git refuses the command while the name is in use.
+      ...(isBack || isTaken || remoteCommand(remote) === ''
+        ? []
+        : [actionButton('copy', 'content_copy', 'Copy the git commands that add it again')])
+    ]
+  );
+}
+
+// ---------- a way back in another part of the app ----------
+
+/** A place that a row can lead to, and what the user finds there. */
+interface Place {
+  note: string;
+  glyph: string;
+  button: string;
+}
+
+const PLACES: Record<Exclude<WayBack, 'none'>, Place> = {
+  remotes: {
+    note: 'add it again in Repository → Remotes, its address was not recorded',
+    glyph: 'cloud',
+    button: 'Open Remotes'
+  },
+  submodules: {
+    note: 'committed work comes back in Repository → Submodules',
+    glyph: 'account_tree',
+    button: 'Open Submodules'
+  },
+  'recently-discarded': {
+    note: 'copies are in Safety Net → Recently Discarded for 24 hours',
+    glyph: 'restore_from_trash',
+    button: 'Show files'
+  }
+};
+
+/** A point that a reset would not help, and that nothing here can bring back. */
+function buildElsewhereRows(point: ListedRecoveryPoint, wayBack: WayBack): HTMLLIElement[] {
+  const place = wayBack === 'none' ? undefined : PLACES[wayBack];
+  return buildOpeningRows(
+    point,
+    [
+      recordedWhen(point),
+      place?.note ?? 'no copies left in Recently Discarded, which keeps them for 24 hours',
+      expiry(point)
+    ],
+    place === undefined
+      ? []
+      : [mainButton('open-place', place.glyph, place.button, place.button, { place: wayBack })]
+  );
 }
 
 function buildPointRows(point: ListedRecoveryPoint): HTMLLIElement[] {
+  if (point.wayBack !== undefined) {
+    return buildElsewhereRows(point, point.wayBack);
+  }
+  if (point.remote !== undefined && point.remoteState !== undefined) {
+    return buildRemoteRows(point, point.remote);
+  }
   return point.removed === undefined
     ? [buildMovedRow(point)]
     : buildRemovedRows(point, point.removed);
@@ -381,6 +509,37 @@ export function closeRecoveryBrowser(): void {
   setHidden(ui.recoveryModal, true);
 }
 
+/** Leaves this window for the place that has the way back. */
+function openPlace(place: string | undefined): void {
+  if (place === 'recently-discarded') {
+    showDiscardedFiles();
+  } else if (place === 'remotes' || place === 'submodules') {
+    closeRecoveryBrowser();
+    openRepoHub(place);
+  }
+}
+
+/** Unfolds the side panel as far as the list of discarded files. */
+function showDiscardedFiles(): void {
+  if (isSimpleMode()) {
+    showToast(
+      'Recently Discarded is in the side panel, which Simple mode hides. Turn Simple mode off in Settings to get to it.',
+      'info',
+      9000
+    );
+    return;
+  }
+
+  closeRecoveryBrowser();
+  setSideCollapsed('sidebar', false);
+  const section = ui.trashList.closest<HTMLElement>('.sidebar-section');
+  if (section !== null) {
+    setSectionCollapsed(section, false);
+  }
+  ui.trashList.scrollIntoView({ block: 'center' });
+  focusFirst(ui.trashList);
+}
+
 async function branchFrom(oid: string): Promise<void> {
   if (oid === '') {
     return;
@@ -425,18 +584,26 @@ function bringBackMessage(items: readonly RemovedItem[]): string {
             `Put the stash "${itemName(only)}" back in the list?`,
             'It goes on top, as stash@{0}. It is not applied, so your files stay as they are.'
           ]
-        : [
-            `Bring back the branch ${where(only)}?`,
-            `It is created again at that commit. ${unchanged}`
-          ])
+        : only.remoteBranch === undefined
+          ? [
+              `Bring back the branch ${where(only)}?`,
+              `It is created again at that commit. ${unchanged}`
+            ]
+          : [
+              `Bring back the remote branch ${where(only)}?`,
+              `It comes back as the local branch ${only.name}, at that commit. ${unchanged}`
+            ])
     );
   } else {
     const branches = gone.filter((item) => item.kind === 'branch').length;
+    const asLocal = gone.some((item) => item.remoteBranch !== undefined);
     paragraphs.push(
       `Bring back ${nameItems(gone)}?`,
       gone.map(where).join('\n'),
       [
-        `${branches === 1 ? 'The branch is' : 'Each branch is'} created again at its commit.`,
+        asLocal
+          ? 'Each one comes back as a local branch, at its commit.'
+          : `${branches === 1 ? 'The branch is' : 'Each branch is'} created again at its commit.`,
         ...(gone.length > branches
           ? ['The stash goes on top of the list, as stash@{0}, and is not applied.']
           : []),
@@ -467,7 +634,7 @@ function bringBackSummary(results: readonly BringBackResult[]): string {
 /** The name is taken, and a branch is never overwritten to bring another back. */
 async function offerAnotherName(item: RemovedItem): Promise<void> {
   const { confirmed } = await confirmDialog(
-    `There is already a branch named ${item.name}, at ${shortOid(item.currentOid ?? '')}. It stays as it is.\n\nTo get the deleted one back, create a branch at ${shortOid(item.oid)} under another name.`,
+    `There is already a branch named ${item.name}, at ${shortOid(item.currentOid ?? '')}. It stays as it is.\n\nTo get ${item.remoteBranch ?? 'the deleted one'} back, create a branch at ${shortOid(item.oid)} under another name.`,
     { title: `${item.name} already exists`, confirmLabel: 'Choose a name' }
   );
   if (confirmed) {
@@ -497,16 +664,27 @@ async function bringBack(
     return;
   }
 
+  // Exactly what the dialog listed, by name, whatever else the point holds.
+  await askForIt(button, point, {
+    branches: gone.filter((item) => item.kind === 'branch').map(itemName),
+    stash: gone.some((item) => item.kind === 'stash')
+  });
+}
+
+/** Sends what was agreed to, and says what became of it. */
+async function askForIt(
+  button: HTMLElement,
+  point: ListedRecoveryPoint,
+  items: Parameters<typeof api.bringBack>[1]
+): Promise<void> {
   // Busy until the list is drawn again, so it cannot be asked for twice.
   await withButtonBusy(button, async () => {
     try {
-      // Exactly what the dialog listed, by name, whatever else the point holds.
-      const { results } = await api.bringBack(point.id, {
-        branches: gone.filter((item) => item.kind === 'branch').map((item) => item.name),
-        stash: gone.some((item) => item.kind === 'stash')
-      });
+      const { results } = await api.bringBack(point.id, items);
       const complete = results.every((result) => result.outcome === 'restored');
-      showToast(bringBackSummary(results), complete ? 'success' : 'warn', complete ? 4000 : 9000);
+      // A remote has more to say for itself than a branch has.
+      const brief = complete && !('remote' in items);
+      showToast(bringBackSummary(results), complete ? 'success' : 'warn', brief ? 4000 : 9000);
       await refreshAll();
     } catch (error) {
       if (!isStale(error)) {
@@ -518,6 +696,74 @@ async function bringBack(
       await refreshRecovery();
     }
   });
+}
+
+/** What was left out on purpose, and what that means. Empty when nothing was. */
+function leftOutNote(remote: RecordedRemote): string {
+  const leftOut = remote.leftOut ?? [];
+  const settings = leftOut.filter((name) => name !== 'sign-in');
+  return [
+    leftOut.includes('sign-in')
+      ? 'The sign-in in its address was not saved, so Git may ask you for it.'
+      : '',
+    settings.length > 0
+      ? `Settings that can hold a password or a command were not saved: ${settings.join(', ')}.`
+      : ''
+  ]
+    .filter((sentence) => sentence !== '')
+    .join(' ');
+}
+
+function bringRemoteBackMessage(point: ListedRecoveryPoint, remote: RecordedRemote): string {
+  const branches = point.removed ?? [];
+  const cleanedUp = branches.filter((item) => item.state === 'collected').length;
+  const left = branches.length - cleanedUp;
+
+  return [
+    `Add the remote ${remote.name} again, at ${addressOf(remote)}?`,
+    [
+      left > 0
+        ? `${left === 1 ? 'Its branch comes back at the commit it had.' : `Its ${left} branches come back at the commits they had.`}`
+        : '',
+      cleanedUp > 0
+        ? `Git has cleaned up the commits of ${left > 0 ? `${cleanedUp} more` : 'its branches'}. A fetch gets back what the server still has.`
+        : '',
+      Object.keys(remote.followers ?? {}).length > 0
+        ? 'Local branches that followed it follow it again.'
+        : '',
+      'Nothing is downloaded or sent, and the branch you are on and your files stay as they are.'
+    ]
+      .filter((sentence) => sentence !== '')
+      .join(' '),
+    leftOutNote(remote)
+  ]
+    .filter((paragraph) => paragraph !== '')
+    .join('\n\n');
+}
+
+async function bringRemoteBack(
+  point: ListedRecoveryPoint,
+  remote: RecordedRemote,
+  button: HTMLElement
+): Promise<void> {
+  if (point.remoteState === 'replaced') {
+    const { confirmed } = await confirmDialog(
+      `There is already a remote named ${remote.name}. It stays as it is.\n\nTo get the removed one back as well, add ${addressOf(remote)} under another name in Repository → Remotes.`,
+      { title: `${remote.name} already exists`, confirmLabel: PLACES.remotes.button }
+    );
+    if (confirmed) {
+      openPlace('remotes');
+    }
+    return;
+  }
+
+  const { confirmed } = await confirmDialog(bringRemoteBackMessage(point, remote), {
+    title: `Bring back the remote ${remote.name}`,
+    confirmLabel: 'Bring back'
+  });
+  if (confirmed) {
+    await askForIt(button, point, { remote: true });
+  }
 }
 
 /** Lists a point's items under it, or puts them away again. */
@@ -578,6 +824,18 @@ const PLAIN_NAME = /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}._/+-]*$/u;
 
 function branchCommand(oid: string, name = ''): string {
   return `git branch ${PLAIN_NAME.test(name) ? name : `recovered-${shortOid(oid)}`} ${oid}`;
+}
+
+/** The same for an address, which can have a user, a port or an escape in it. */
+const PLAIN_ADDRESS = /^[\p{L}\p{N}_./][\p{L}\p{N}\p{M}._/+:@~%-]*$/u;
+
+/** Adds a remote again. Empty when its address would need quoting. */
+function remoteCommand(remote: RecordedRemote): string {
+  const { name } = remote;
+  const url = addressOf(remote);
+  return PLAIN_NAME.test(name) && PLAIN_ADDRESS.test(url)
+    ? `git remote add ${name} ${url}\ngit fetch ${name}`
+    : '';
 }
 
 /** The command that does what this row's "Bring back" does. */
@@ -644,6 +902,11 @@ export function handleRecoveryAction(target: HTMLElement): void {
   const row = target.closest<HTMLElement>('[data-point-id]');
   const point = points.find((candidate) => candidate.id === row?.dataset['pointId']);
   const items = point !== undefined && row !== null ? itemsOf(point, row) : [];
+  // The remote itself, on its own row and not on those of its branches.
+  const remote =
+    point?.remoteState !== undefined && row?.dataset['item'] === undefined
+      ? point.remote
+      : undefined;
 
   switch (action) {
     case 'branch':
@@ -653,18 +916,25 @@ export function handleRecoveryAction(target: HTMLElement): void {
     case 'copy':
     case 'reflog-copy':
       void copyCommand(
-        oid === ''
-          ? items
-              .filter((item) => item.state !== 'collected')
-              .map(itemCommand)
-              .join('\n')
-          : branchCommand(oid)
+        remote !== undefined
+          ? remoteCommand(remote)
+          : oid !== ''
+            ? branchCommand(oid)
+            : items
+                .filter((item) => item.state !== 'collected')
+                .map(itemCommand)
+                .join('\n')
       );
       return;
     case 'bring-back':
-      if (point) {
+      if (point && remote) {
+        void bringRemoteBack(point, remote, target);
+      } else if (point) {
         void bringBack(point, items, target);
       }
+      return;
+    case 'open-place':
+      openPlace(target.dataset['place']);
       return;
     case 'toggle-items':
       if (point) {
