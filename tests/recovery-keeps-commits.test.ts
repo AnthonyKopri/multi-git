@@ -26,7 +26,7 @@ import type { GitCommandOptions } from '../src/server/git/run';
 import { clearLogBuffer, logBuffer } from '../src/server/logs';
 import { clearRepoPathCache } from '../src/server/middleware/repo-path';
 import { clearCheckpoints } from '../src/server/safety-net/checkpoints';
-import { keeperRef } from '../src/server/safety-net/keep-commits';
+import { keepCommits, keeperRef, letGo } from '../src/server/safety-net/keep-commits';
 import {
   MAX_RECOVERY_POINTS,
   captureRecoveryPoint,
@@ -313,10 +313,10 @@ describe('once its point goes, the work can go', () => {
 
   it('but not while another point names the same commit', async () => {
     const repo = createRepoWithHistory();
-    const tip = oldBranch(repo, 'unmerged');
-    // Git refuses the first attempt, and that one has recorded a point too.
-    await api(repo).post('/api/git/delete-branch').send({ branch: 'unmerged' }).expect(500);
-    await deleteBranch(repo, 'unmerged');
+    const tip = oldBranch(repo, 'twice');
+    await deleteBranch(repo, 'twice');
+    await bringBack(repo, (await newest(repo)).id);
+    await deleteBranch(repo, 'twice');
     const [first, second] = await points(repo);
 
     await forget(repo, (first as ListedRecoveryPoint).id);
@@ -489,18 +489,18 @@ describe('a repository that stores its refs as a reftable', () => {
   });
 });
 
-describe('points that an earlier version recorded', () => {
-  /** As 6.0.4 wrote them: the names of the commits, and nothing that keeps those. */
-  const older = (id: string, refs: Record<string, string>): RecoveryPoint => ({
-    id,
-    operation: 'branch-delete',
-    label: `Delete ${id}`,
-    refs,
-    headRef: 'refs/heads/main',
-    createdAt: new Date(Date.now() - DAY * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 13 * DAY * 1000).toISOString()
-  });
+/** A point as 6.0.4 wrote it: the names of commits, and nothing that keeps those. */
+const older = (id: string, refs: Record<string, string>): RecoveryPoint => ({
+  id,
+  operation: 'branch-delete',
+  label: `Delete ${id}`,
+  refs,
+  headRef: 'refs/heads/main',
+  createdAt: new Date(Date.now() - DAY * 1000).toISOString(),
+  expiresAt: new Date(Date.now() + 13 * DAY * 1000).toISOString()
+});
 
+describe('points that an earlier version recorded', () => {
   it('are kept from the first time they are listed, except for what is gone', async () => {
     const repo = createRepoWithHistory();
     const tip = oldBranch(repo, 'holiday-menu');
@@ -558,6 +558,32 @@ describe('what it costs', () => {
       .expect(200);
 
     expect(commands().filter((command) => command === 'update-ref')).toHaveLength(1);
+  });
+
+  it('is three for a point with a great many commits, such as a removed remote', async () => {
+    const repo = createRepoWithHistory();
+    const names = Array.from({ length: 150 }, (_, index) => `topic-${index}`);
+    const tips = oldBranches(repo, ...names);
+    // Not everything a ref names is a commit.
+    git(repo, 'tag', '-a', '-m', 'first', 'v1', 'main');
+    const tag = git(repo, 'rev-parse', 'refs/tags/v1').trim();
+    const refs = names.map((name, index) => [`refs/remotes/old/${name}`, tips[index] as string]);
+    const point = older('remote', Object.fromEntries([...refs, ['refs/remotes/old/v1', tag]]));
+
+    clearLogBuffer();
+    await keepCommits(repo, point);
+    expect(commands()).toEqual(['rev-list', 'hash-object', 'update-ref']);
+
+    git(repo, 'branch', '-D', ...names);
+    git(repo, 'tag', '-d', 'v1');
+    cleanUpLater(repo);
+    expect(left(repo, tips)).toEqual(tips);
+    expect(git(repo, 'cat-file', '-t', tag)).toBe('tag\n');
+    expect(git(repo, 'log', '--all', '--format=%s')).toBe('feat: add app\ndocs: add readme\n');
+
+    await letGo(repo, [point]);
+    cleanUpLater(repo);
+    expect(left(repo, tips)).toEqual([]);
   });
 
   it('is nothing for a refresh', async () => {

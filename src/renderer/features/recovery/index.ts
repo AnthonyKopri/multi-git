@@ -615,7 +615,8 @@ async function copyCommand(command: string): Promise<void> {
  * What removing a point does to the commits it has been keeping.
  *
  * Someone may be removing it to be rid of them. So it says when another point
- * keeps the same commit, which two attempts to delete one branch are enough for.
+ * keeps the same commit, as with a branch that was deleted, brought back and
+ * deleted again.
  */
 function forgetMessage(point: ListedRecoveryPoint): string {
   // What the row is about. The branch that was checked out during a deletion is
