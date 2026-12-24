@@ -1,9 +1,10 @@
 // The recovery browser: what was about to happen, and where everything was.
 //
-// Read-only except for three actions, all of which are ways of getting back to
-// a recorded position: branch from an object, restore a ref to one, and forget
-// a point. Restoring is itself destructive, so it records a recovery point of
-// its own first — undoing an undo has to be possible too.
+// Read-only except for four actions. Three are ways of getting back to a
+// recorded position: branch from an object, bring back a branch or a stash
+// that an operation removed, and restore a ref. The fourth forgets a point.
+// Restoring is itself destructive, so it records a recovery point of its own
+// first — undoing an undo has to be possible too.
 import { Router } from 'express';
 
 import { commitish, refArg } from '../git/args';
@@ -17,6 +18,8 @@ import {
   listRecoveryPoints,
   retentionDays
 } from '../safety-net/recovery';
+import { bringBack, describeRemoved, recordedItems } from '../safety-net/bring-back';
+import type { RecordedItem } from '../safety-net/bring-back';
 import { requireRepoPath } from '../middleware/repo-path';
 import { HttpError } from '../middleware/error-handler';
 import { isOperationInProgress } from '../git/operation-state';
@@ -32,7 +35,9 @@ recoveryRouter.get(
     const operationInProgress = await isOperationInProgress(repoPath);
 
     const [points, reflog] = await Promise.all([
-      listRecoveryPoints(repoPath, { skipExpiry: operationInProgress }),
+      listRecoveryPoints(repoPath, { skipExpiry: operationInProgress }).then((recorded) =>
+        describeRemoved(repoPath, recorded)
+      ),
       readReflog(repoPath, { limit: 100 })
     ]);
 
@@ -62,6 +67,84 @@ recoveryRouter.post(
     );
 
     res.json({ success: true, branch: safeBranch, oid: safeOid, stdout, stderr });
+  }
+);
+
+/**
+ * Which of a point's items were asked for: the branches named, the stash when
+ * `stash` is true, or everything the point recorded when neither is given.
+ */
+function requestedItems(
+  recorded: readonly RecordedItem[],
+  request: { branches?: unknown; stash?: unknown }
+): RecordedItem[] {
+  const { branches, stash } = request;
+  if (branches === undefined && stash === undefined) {
+    return [...recorded];
+  }
+
+  if (
+    branches !== undefined &&
+    (!Array.isArray(branches) || branches.some((name) => typeof name !== 'string'))
+  ) {
+    throw new HttpError('branches must be an array of branch names.', 400);
+  }
+
+  const names = new Set((branches ?? []) as string[]);
+  for (const name of names) {
+    if (!recorded.some((item) => item.kind === 'branch' && item.name === name)) {
+      throw new HttpError(`This recovery point does not record a deleted branch ${name}.`, 400);
+    }
+  }
+
+  return recorded.filter((item) =>
+    item.kind === 'stash' ? stash === true : names.has(item.name)
+  );
+}
+
+/**
+ * Brings back the branches or the stash an operation removed.
+ *
+ * What restore is for an operation that moved the current branch, this is for
+ * one that removed something else. It only adds, so unlike restore it records
+ * no point of its own and does not have to wait for an unfinished merge.
+ */
+recoveryRouter.post(
+  '/api/git/recovery/bring-back',
+  async (req, res) => {
+    const repoPath = req.repoPath as string;
+    const { pointId, ...request } = (req.body ?? {}) as {
+      pointId?: unknown;
+      branches?: unknown;
+      stash?: unknown;
+    };
+
+    const point = await findRecoveryPoint(repoPath, String(pointId));
+    if (!point) {
+      throw new HttpError('That recovery point is no longer in the journal.', 404);
+    }
+
+    const items = requestedItems(recordedItems(point), request);
+    if (items.length === 0) {
+      throw new HttpError(
+        'This recovery point does not record a deleted branch or a dropped stash.',
+        400
+      );
+    }
+
+    const results = await withRepoLock(repoPath, () => bringBack(repoPath, items));
+    const restored = results.filter((result) => result.outcome === 'restored').length;
+
+    // Nothing came back, so this did not do what was asked, and a client that
+    // only looks at the status has to hear that too.
+    if (restored === 0) {
+      throw new HttpError(
+        results.map((result) => result.label).join('\n'),
+        results.every((result) => result.outcome === 'collected') ? 410 : 409
+      );
+    }
+
+    res.json({ success: true, results, restored });
   }
 );
 
@@ -133,9 +216,14 @@ recoveryRouter.delete(
     const repoPath = req.repoPath as string;
     const { id } = (req.body ?? {}) as { id?: unknown };
 
-    const removed = await forgetRecoveryPoint(repoPath, String(id));
-    if (!removed) {
+    const result = await forgetRecoveryPoint(repoPath, String(id));
+    if (result.outcome === 'missing') {
       throw new HttpError('That recovery point is no longer in the journal.', 404);
+    }
+    if (result.outcome === 'refused') {
+      throw new HttpError(
+        `The recovery point was not removed, because Git did not let go of its commits: ${result.reason}`
+      );
     }
 
     res.json({ success: true });

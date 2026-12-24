@@ -465,11 +465,39 @@ everything that happened outside Multi-Git too.
 
 From both Recovery Points and reflog you can create a branch at a recorded position, which recovers
 work without moving anything you are standing on, or copy the equivalent Git
-command. A Recovery Point also offers **Restore**, which hard-resets the branch
-recorded by that point and says so; reflog rows stay read-only. Restoring records
-a recovery point of its own, so undoing an undo works. Points expire
-after 14 days by default, and expiry is frozen entirely while a merge or rebase
-is unfinished.
+command. What else a Recovery Point offers depends on what the operation did:
+
+- **Bring back** is for a deleted branch or a dropped stash. The branch is
+  created again under its own name, at the commit it had. Branches deleted
+  together come back together or one at a time. A stash goes back on top of the
+  stash list and is not applied. The branch you are on and your files stay as
+  they are. If a branch with that name exists again, Multi-Git says so, leaves
+  it alone, and offers to bring the old one back under another name. The
+  uncommitted work of a removed worktree comes back the same way, as a stash.
+- **Restore** is what every other point offers. It hard-resets the branch recorded
+  by that point and says so. Restoring records a recovery point of its own, so
+  undoing an undo works.
+
+Reflog rows stay read-only. Points expire after 14 days by default, and expiry
+is frozen entirely while a merge or rebase is unfinished. Git's own clean-up
+leaves the commits a point names alone for as long as the point lasts, however
+old they are. A point lasts until it expires, until you remove it from the
+journal, or until 100 newer ones have pushed it out. After that Git can delete
+the commits. Until then they use disk space. A branch comes back without its
+upstream setting, which Git discards when it deletes one.
+
+What keeps the commits is a small private reflog for each point, on a ref named
+`MULTI_GIT_RECOVERY_…_HEAD` in the repository's own `.git`. It does not show up
+in the history, in search, in the branch lists or in `git log --all`, and no push
+sends it. Commands that look for lost work, such as `git log --reflog` and
+`git fsck`, do find the commits. Two things to know:
+
+- To get rid of something for good, such as a password that was committed by
+  mistake, remove the points that name it as well. The command
+  `git reflog expire --expire=now --all` clears them like every other reflog,
+  but it also empties your stash list.
+- Files stored with Git LFS are not covered. `git lfs prune` can delete the files
+  of a deleted branch while its point still lasts.
 
 **Recently Discarded** stores a copy of file contents before per-file or bulk discard. Copies:
 
@@ -581,7 +609,7 @@ The **Worktrees** section in the sidebar lists every worktree of the open reposi
 - **Lock** with an optional reason, so Git refuses to prune or remove it — for a worktree on a removable drive, for instance. The reason is shown wherever the lock gets in the way.
 - **Move** a worktree, or **Repair links** after folders were moved outside Multi-Git.
 - **Prune preview** lists the worktrees Git would forget because their folders are gone. Looking never removes anything.
-- **Remove** refuses a worktree that is dirty or locked. Removing one with uncommitted changes anyway requires typing its folder name. Multi-Git snapshots tracked staged and unstaged work into the shared object store first, but Git cannot make that snapshot from untracked-only files; the confirmation warns that untracked files are not recoverable after forced removal.
+- **Remove** refuses a worktree that is dirty or locked. Removing one with uncommitted changes anyway requires typing its folder name. Multi-Git snapshots tracked staged and unstaged work into the shared object store first, and Safety Net can bring that snapshot back as a stash. Git cannot make one from untracked-only files; the confirmation warns that untracked files are not recoverable after forced removal.
 
 One account per repository family: a repository and its worktrees share one `.git/config`, so they share one SSH identity. Choosing an account in any worktree sets it for all of them, which is what Git will actually do.
 
@@ -674,7 +702,7 @@ On Windows, the same tab can add **Open in Multi-Git** to the File Explorer righ
 - **Look and layout** — the Dark, Light or System theme, **Simple mode**, and a button that opens the first-run guide again.
 - **Syncing** — auto-pull, and whether Multi-Git keeps its managed block in `~/.ssh/config`. Turning the second off still asks whether to remove the block it already wrote.
 - **What counts as a stale branch** — the same control the Maintenance tab shows, because it is the same setting; changing it in either place changes it in both.
-- **Safety Net** — how many days a recovery point is kept. 0 keeps them until you remove them by hand, and an empty box changes nothing rather than being read as 0.
+- **Safety Net** — how many days a recovery point is kept, together with the commits it names. 0 keeps them until you remove them by hand, and an empty box changes nothing rather than being read as 0.
 - **Worktrees and agents** — the folder new worktrees are suggested in. Whether the task you give each agent is kept with the launch, which is what lets the Agents panel show it; turned off, launch history keeps the command and the folder, and nothing else.
 - **Application** — window restoration, the GitHub update check, and a **Check now** button for asking on demand.
 - **Integrations** — check whether Git and GitHub CLI are ready. When GitHub CLI is missing, install it from the desktop app where supported or open its official installation page.
@@ -733,6 +761,9 @@ The interface's fonts and icons ship inside the app and are not fetched from any
                                   commands, LFS/Explorer integration, and open windows
 ~/.multi-git-client-secrets.json  encrypted passphrases, if the vault is used
 <repository>/.git/multi-git/      the durable recovery journal
+<repository>/.git/MULTI_GIT_RECOVERY_*
+                                  one per recovery point, with a log of the same
+                                  name in .git/logs: they keep its commits
 <temporary directory>/multi-git-trash/  short-lived discarded-file snapshots
 browser localStorage              pane sizes and collapsed pane/section state
 ```
@@ -905,6 +936,13 @@ curl http://localhost:3000/api/app-info
 curl -H "x-repo-path: /path/to/repository" \
   http://localhost:3000/api/git/recovery
 
+# Bring back a branch that one of those points saw deleted. Leave "branches" out
+# to bring back everything the point's operation removed, a stash included.
+curl -X POST http://localhost:3000/api/git/recovery/bring-back \
+  -H "Content-Type: application/json" \
+  -H "x-repo-path: /path/to/repository" \
+  -d '{"pointId":"<id from that list>","branches":["holiday-menu"]}'
+
 # Search commits
 curl -H "x-repo-path: /path/to/repository" \
   "http://localhost:3000/api/git/search/commits?query=fix&author=jane&limit=20"
@@ -1010,7 +1048,7 @@ PORT=3001 npm start
 
 ### A risky action needs to be undone
 
-First check **Safety Net**. Checkpoint undo is available only during the current app/backend session, durable recovery points normally remain for 14 days, Git's reflog covers ref movement from inside and outside Multi-Git, and discarded file copies last up to 24 hours. If none contains what you need, use your backup before making more changes.
+First check **Safety Net**. Checkpoint undo is available only during the current app/backend session, durable recovery points normally remain for 14 days and can bring back a deleted branch or a dropped stash, Git's reflog covers ref movement from inside and outside Multi-Git, and discarded file copies last up to 24 hours. If none contains what you need, use your backup before making more changes.
 
 ### Build output is large
 

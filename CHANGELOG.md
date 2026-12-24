@@ -12,6 +12,37 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Fixed
+
+- **Safety Net brings back deleted branches and dropped stashes.** Both were
+  recorded, but nothing in the Recovery window returned them. "Restore" reset
+  the branch you were on instead, which took newer commits off it, and "Create a
+  branch" and "Copy the equivalent git command" used that branch's commit rather
+  than the deleted one's. These rows now offer **Bring back**. A branch is
+  created again under its own name at the commit it had, branches deleted
+  together come back together or one at a time, and a stash goes back into the
+  list. The branch you are on and your files stay as they are, and a branch that
+  has taken the name since is never overwritten. Recovery points recorded by
+  earlier versions work too, and the terminal edition has the same action. The
+  questions asked before dropping a stash or force-deleting a branch no longer
+  say that the work is lost for good.
+- **Deleted work can be brought back for as long as its recovery point lasts,
+  however old it is.** Git cleans up by itself every now and then, and it spares
+  what nothing uses any more for two weeks from the day it was made, not from the
+  day it was deleted. A branch or stash from last month could be gone an hour
+  after you deleted it, while its row still said that it expires in 14 days. Git
+  now keeps the commits of a recovery point until the point expires or you remove
+  it. They use disk space until then, and they do not show up in the history, in
+  search, in the branch lists, in `git log --all` or in a push. Points recorded
+  by earlier versions are covered from the first time Multi-Git lists them, as far
+  as Git still has their commits. The question asked before removing a point used
+  to say that the commits stay. It now says that Git can delete them afterwards,
+  and whether another point still keeps the same ones.
+- **Undoable Operations no longer lists deleted branches and dropped stashes.**
+  Undoing one there was the same reset, and returned nothing.
+- **Deleting a branch or dropping a stash is recorded on a new branch without
+  commits too.** Nothing was saved there before.
+
 ## [6.0.4] - 2026-12-20
 
 ### Changed
