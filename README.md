@@ -540,13 +540,17 @@ Profiles only apply to SSH URLs. An HTTPS clone such as `https://github.com/owne
 
 #### Auto-select profiles
 
-Auto-Select Rules match text anywhere in a repository's origin URL. Rules are evaluated in list order, and the first match selects its profile.
+An Auto-Select Rule names a host, an owner, or a single repository, and selects a profile for every repository whose origin it matches. Rules are evaluated in list order, and the first match selects its profile.
 
 | Match text | Profile |
 | --- | --- |
 | `github.com/jane/` | Personal |
 | `github.com/acme/` | Work |
 | `gitlab.company.example` | Work |
+
+One rule covers the HTTPS and SSH forms of an address. `github.com/acme/` matches `https://github.com/acme/web.git`, `git@github.com:acme/web.git`, and `ssh://git@github.com/acme/web.git`, and a rule written with a colon, such as `github.com:acme/`, matches the same three. Names have to match whole, so `github.com/acme` does not match `github.com/acme-labs`. Upper and lower case are the same.
+
+Azure DevOps and Bitbucket Data Center use a different path in each of the two forms. There, add one rule for each, or use only the host name.
 
 #### Keep `~/.ssh/config` in sync
 

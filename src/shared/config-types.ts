@@ -29,7 +29,7 @@ export interface ClientSshProfile extends SshProfile {
   hasSavedPassword: boolean;
 }
 
-/** Selects a profile automatically when the origin URL contains `match`. */
+/** Selects a profile for every origin that contains `match`; see account-rules.ts. */
 export interface AccountRule {
   id: string;
   match: string;

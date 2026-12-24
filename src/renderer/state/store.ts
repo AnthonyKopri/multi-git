@@ -5,6 +5,7 @@
 // `update`, and interested modules subscribe rather than being called
 // explicitly by whoever happened to change something.
 
+import { ruleMatchesRemote } from '../../shared/account-rules';
 import type {
   AccountRule,
   ClientSshProfile,
@@ -227,10 +228,9 @@ export function ruleProfileFor(remoteUrl: string | null): ClientSshProfile | nul
     return null;
   }
 
-  const lower = remoteUrl.toLowerCase();
   // Rules are evaluated in order; the first match wins.
   const rule = state.accountRules.find((candidate) =>
-    lower.includes(candidate.match.toLowerCase())
+    ruleMatchesRemote(candidate.match, remoteUrl)
   );
   if (!rule) {
     return null;
