@@ -417,7 +417,7 @@ Reset modes matter:
 | `mixed` | Removed from the branch | Kept unstaged |
 | `hard` | Removed from the branch | Discarded |
 
-Multi-Git creates a Safety Net checkpoint before reset, but `hard` remains destructive: undoing the checkpoint also hard-resets the repository and can discard work created afterward.
+Multi-Git creates a Safety Net checkpoint before reset, but `hard` remains destructive: while the branch is still checked out, undoing the checkpoint is a hard reset too, and can discard work created afterward.
 
 ### Branches, merges, and rebases
 
@@ -453,7 +453,7 @@ In Git terminology, “ours” and “theirs” depend on the operation, especia
 
 Safety Net adds a recovery layer around actions that are easy to regret.
 
-**Undoable Operations** keeps up to 10 in-memory checkpoints per repository for merge, rebase, cherry-pick, revert, and reset. Clicking undo hard-resets the branch to the saved pre-operation `HEAD`. Checkpoints disappear when the backend/app restarts.
+**Undoable Operations** keeps up to 10 in-memory checkpoints per repository for merge, rebase, cherry-pick, revert, and reset. Clicking undo puts the branch the operation ran on back where it was. Checkpoints disappear when the backend/app restarts.
 
 **Recovery Points** are the durable half. Before reset, rebase, merge,
 cherry-pick, revert, amend, undo-commit, branch deletion, stash drop,
@@ -474,9 +474,23 @@ command. What else a Recovery Point offers depends on what the operation did:
   they are. If a branch with that name exists again, Multi-Git says so, leaves
   it alone, and offers to bring the old one back under another name. The
   uncommitted work of a removed worktree comes back the same way, as a stash.
-- **Restore** is what every other point offers. It hard-resets the branch recorded
-  by that point and says so. Restoring records a recovery point of its own, so
+- **Restore** is what every other point offers. It puts the branch the operation
+  ran on back where it was. Restoring records a recovery point of its own, so
   undoing an undo works.
+
+Undo and Restore only ever move the branch the operation ran on, and the question
+they ask first names it:
+
+- **That branch is checked out:** this is a hard reset. Commits made since come off
+  the branch, and uncommitted changes to tracked files are discarded.
+- **Another branch is checked out by now:** only the recorded branch moves. The
+  branch you are on, the index and your files stay as they are. If the recorded
+  branch was deleted in the meantime, it is created again.
+- **Another worktree has that branch checked out:** Multi-Git refuses and says
+  where, because the files over there would stay behind.
+- **No branch was checked out at the time** (a detached `HEAD`): no branch is
+  moved. If `HEAD` is detached now too, it is reset. If you are on a branch,
+  Multi-Git suggests creating one at the old commit instead.
 
 Reflog rows stay read-only. Points expire after 14 days by default, and expiry
 is frozen entirely while a merge or rebase is unfinished. A point remembers

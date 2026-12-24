@@ -12,7 +12,6 @@ import { withRepoLock } from '../git/lock';
 import { runGitCommand, tryGitCommand } from '../git/run';
 import { readReflog } from '../git/reflog';
 import {
-  captureRecoveryPoint,
   findRecoveryPoint,
   forgetRecoveryPoint,
   listRecoveryPoints,
@@ -20,6 +19,8 @@ import {
 } from '../safety-net/recovery';
 import { bringBack, describeRemoved, recordedItems } from '../safety-net/bring-back';
 import type { RecordedItem } from '../safety-net/bring-back';
+import { moveBack, planMoveBack } from '../safety-net/move-back';
+import type { RecordedPosition } from '../safety-net/move-back';
 import { requireRepoPath } from '../middleware/repo-path';
 import { HttpError } from '../middleware/error-handler';
 import { isOperationInProgress } from '../git/operation-state';
@@ -148,65 +149,90 @@ recoveryRouter.post(
   }
 );
 
+/**
+ * What a request asks to put back: one of the refs its point recorded, or the
+ * one the point is about when it names none.
+ */
+async function requestedPosition(
+  repoPath: string,
+  { pointId, ref }: { pointId?: unknown; ref?: unknown }
+): Promise<{ recorded: RecordedPosition; pointLabel: string }> {
+  if (await isOperationInProgress(repoPath)) {
+    throw new HttpError(
+      'Finish or abort the in-progress merge or rebase before restoring a ref.',
+      400
+    );
+  }
+
+  const point = await findRecoveryPoint(repoPath, String(pointId));
+  if (!point) {
+    throw new HttpError('That recovery point is no longer in the journal.', 404);
+  }
+
+  const target = typeof ref === 'string' && ref !== '' ? ref : (point.movedRef ?? 'HEAD');
+  const oid = point.refs[target];
+  if (!oid) {
+    throw new HttpError(`This recovery point does not record ${target}.`, 400);
+  }
+
+  // The object has to still exist. It normally does — the reflog keeps it
+  // reachable — but a repository that has been aggressively collected will
+  // not have it, and saying so beats a bare "unknown revision".
+  const exists = await tryGitCommand(repoPath, ['cat-file', '-e', `${oid}^{commit}`]);
+  if (exists === null) {
+    throw new HttpError(
+      `Commit ${oid.substring(0, 8)} is no longer in this repository, so it cannot be restored. Git may have collected it.`,
+      410
+    );
+  }
+
+  return {
+    // HEAD in a point is the branch that was checked out then, which need not
+    // be the one that is checked out now.
+    recorded: { ref: target === 'HEAD' ? (point.headRef ?? 'HEAD') : target, oid },
+    pointLabel: point.label
+  };
+}
+
+/**
+ * What a restore would do, before it does it.
+ *
+ * A read: which branch moves depends on the point, and whether the files move
+ * too depends on what is checked out by the time it is asked.
+ */
+recoveryRouter.get(
+  '/api/git/recovery/restore-preview',
+  async (req, res) => {
+    const repoPath = req.repoPath as string;
+    const { recorded, pointLabel } = await requestedPosition(repoPath, req.query);
+
+    res.json({ success: true, label: pointLabel, plan: await planMoveBack(repoPath, recorded) });
+  }
+);
+
 recoveryRouter.post(
   '/api/git/recovery/restore',
   async (req, res) => {
     const repoPath = req.repoPath as string;
-    const { pointId, ref } = (req.body ?? {}) as { pointId?: unknown; ref?: unknown };
+    const { keepFiles, ...request } = (req.body ?? {}) as {
+      pointId?: unknown;
+      ref?: unknown;
+      keepFiles?: unknown;
+    };
 
-    if (await isOperationInProgress(repoPath)) {
-      throw new HttpError(
-        'Finish or abort the in-progress merge or rebase before restoring a ref.',
-        400
-      );
-    }
+    const { recorded } = await requestedPosition(repoPath, request);
+    const shortOid = recorded.oid.substring(0, 8);
 
-    const point = await findRecoveryPoint(repoPath, String(pointId));
-    if (!point) {
-      throw new HttpError('That recovery point is no longer in the journal.', 404);
-    }
+    const result = await withRepoLock(repoPath, () =>
+      moveBack(repoPath, recorded, {
+        // Undoing an undo has to be possible, so this records its own point first.
+        label: `Before restoring ${recorded.ref} to ${shortOid}`,
+        recordReset: true,
+        keepFiles: keepFiles === true
+      })
+    );
 
-    const target = typeof ref === 'string' && ref !== '' ? ref : 'HEAD';
-    const oid = point.refs[target];
-    if (!oid) {
-      throw new HttpError(`This recovery point does not record ${target}.`, 400);
-    }
-
-    // The object has to still exist. It normally does — the reflog keeps it
-    // reachable — but a repository that has been aggressively collected will
-    // not have it, and saying so beats a bare "unknown revision".
-    const exists = await tryGitCommand(repoPath, ['cat-file', '-e', `${oid}^{commit}`]);
-    if (exists === null) {
-      throw new HttpError(
-        `Commit ${oid.substring(0, 8)} is no longer in this repository, so it cannot be restored. Git may have collected it.`,
-        410
-      );
-    }
-
-    // Undoing an undo has to be possible, so this records its own point first.
-    await captureRecoveryPoint(repoPath, {
-      operation: 'restore',
-      label: `Before restoring ${target} to ${oid.substring(0, 8)}`,
-      retentionDays: retentionDays()
-    });
-
-    const result = await withRepoLock(repoPath, async () => {
-      // Restoring the ref HEAD is on means moving the working tree with it;
-      // any other ref is just a pointer, and moving it must not touch files.
-      const movesTheWorkingTree = target === 'HEAD' || target === point.headRef;
-      return movesTheWorkingTree
-        ? runGitCommand(repoPath, ['reset', '--hard', oid])
-        : runGitCommand(repoPath, ['update-ref', refArg(target, 'Ref'), oid]);
-    });
-
-    res.json({
-      success: true,
-      ref: target,
-      oid,
-      shortOid: oid.substring(0, 8),
-      stdout: result.stdout,
-      stderr: result.stderr
-    });
+    res.json({ success: true, oid: recorded.oid, shortOid, ...result });
   }
 );
 
