@@ -139,10 +139,10 @@ describe('removing a recovery point', () => {
   });
 
   it('says so when another point keeps the same commit', async () => {
-    // Git refused to delete the branch at first, and that attempt is on record.
+    // Deleted, brought back and deleted again.
     await mount(
-      deletion('forced', removed('leaked-password', MENU)),
-      deletion('refused', removed('leaked-password', MENU))
+      deletion('second', removed('leaked-password', MENU)),
+      deletion('first', removed('leaked-password', MENU))
     );
     await forgetFirst();
 

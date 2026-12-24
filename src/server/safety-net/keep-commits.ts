@@ -25,6 +25,9 @@ import type { RecoveryPoint } from '../../shared/recovery-types';
 
 const OBJECT_NAME = /^[0-9a-f]{40,64}$/i;
 
+/** Who signs for all this. Git wants a name, and it is none of the user's. */
+const WHO = { name: 'Multi-Git', email: 'recovery@multi-git.invalid' };
+
 /** The end of 2099, for a point without an expiry. */
 const NO_EXPIRY = 4_102_444_799;
 
@@ -33,6 +36,18 @@ const TIMEOUT_MS = 30_000;
 
 /** What git before 2.30 says to several transactions in one process. */
 const ONE_AT_A_TIME = /transaction is closed|unknown command/;
+
+/**
+ * How many commits get an entry each. A point with more of them has them tied
+ * together first.
+ *
+ * An entry takes git about two milliseconds, a removed remote can have thousands
+ * of branches, and the user is waiting.
+ */
+const AN_ENTRY_EACH = 100;
+
+/** In a partial clone git would otherwise ask the remote for what is missing. */
+const NO_FETCH = { GIT_NO_LAZY_FETCH: '1' };
 
 /** One point's private reflog. */
 interface Keeper {
@@ -75,9 +90,52 @@ function keeperOf(point: RecoveryPoint): Keeper {
   };
 }
 
+/**
+ * Stores one commit that has all of these as its parents, since git keeps
+ * whatever leads up to a commit it keeps. Returns what is left to mention.
+ *
+ * Only commits may be its parents. With anything else among them git takes it
+ * for damaged, complains at every clean-up and keeps none of them. A ref can also
+ * name the object of a tag, and that is mentioned by itself.
+ */
+async function tieTogether(repoPath: string, oids: readonly string[]): Promise<readonly string[]> {
+  const { stdout } = await runGitCommand(
+    repoPath,
+    ['rev-list', '--no-walk=unsorted', '--format=%T', '--stdin'],
+    null,
+    { input: `${oids.join('\n')}\n`, timeoutMs: TIMEOUT_MS, envOverrides: NO_FETCH }
+  );
+  // Two lines for each: "commit" with its name, and then the name of its tree.
+  const found = [...stdout.matchAll(/^commit (\S+)\n(\S+)$/gm)];
+  const tree = found[0]?.[2];
+  if (tree === undefined) {
+    return oids;
+  }
+
+  const parents = new Set(found.map((match) => match[1] as string));
+  const signature = `${WHO.name} <${WHO.email}> ${Math.floor(Date.now() / 1000)} +0000`;
+  const tie = await runGitCommand(repoPath, ['hash-object', '-t', 'commit', '-w', '--stdin'], null, {
+    input: [
+      `tree ${tree}`,
+      ...[...parents].map((oid) => `parent ${oid}`),
+      `author ${signature}`,
+      `committer ${signature}`,
+      '',
+      'Keeps the commits of a Multi-Git recovery point\n'
+    ].join('\n'),
+    timeoutMs: TIMEOUT_MS
+  });
+
+  return [tie.stdout.trim(), ...oids.filter((oid) => !parents.has(oid))];
+}
+
 /** Writes these reflogs in one process, all with the latest date among them. */
 async function write(repoPath: string, keepers: readonly Keeper[]): Promise<void> {
-  const updates = keepers.flatMap(({ ref, oids }) => oids.map((oid) => `update ${ref} ${oid}\n`));
+  const updates: string[] = [];
+  for (const { ref, oids } of keepers) {
+    const mentioned = oids.length > AN_ENTRY_EACH ? await tieTogether(repoPath, oids) : oids;
+    updates.push(...mentioned.map((oid) => `update ${ref} ${oid}\n`));
+  }
   if (updates.length === 0) {
     return;
   }
@@ -91,8 +149,8 @@ async function write(repoPath: string, keepers: readonly Keeper[]): Promise<void
         input,
         timeoutMs: TIMEOUT_MS,
         envOverrides: {
-          GIT_COMMITTER_NAME: 'Multi-Git',
-          GIT_COMMITTER_EMAIL: 'recovery@multi-git.invalid',
+          GIT_COMMITTER_NAME: WHO.name,
+          GIT_COMMITTER_EMAIL: WHO.email,
           GIT_COMMITTER_DATE: `@${Math.max(...keepers.map(({ date }) => date))} +0000`
         }
       }
@@ -113,9 +171,9 @@ async function write(repoPath: string, keepers: readonly Keeper[]): Promise<void
 }
 
 /**
- * Has git keep the commits a point names.
+ * Has git keep the commits a point names. It throws when git refuses.
  *
- * One process, however many commits there are. It throws when git refuses.
+ * One process, or three for more than `AN_ENTRY_EACH` commits.
  */
 export async function keepCommits(repoPath: string, point: RecoveryPoint): Promise<void> {
   await write(repoPath, [keeperOf(point)]);
@@ -128,8 +186,7 @@ async function missingCommits(
 ): Promise<ReadonlySet<string>> {
   const { stdout } = await runGitCommand(repoPath, ['cat-file', '--batch-check'], null, {
     input: `${oids.join('\n')}\n`,
-    // In a partial clone git would otherwise ask the remote for them.
-    envOverrides: { GIT_NO_LAZY_FETCH: '1' }
+    envOverrides: NO_FETCH
   });
 
   return new Set(
