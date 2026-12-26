@@ -902,6 +902,12 @@ function forgetMessage(point: ListedRecoveryPoint): string {
     `Remove "${point.label}" from the recovery journal?`,
     'Safety Net then stops keeping the commits it names, and Git can delete them in a later clean-up. After that they cannot be brought back. Commits that a branch, a tag, a stash or another recovery point still uses stay.'
   ];
+  // Once the remote is back, the repository's own settings have them again.
+  if (point.remote !== undefined && (point.remoteState ?? 'present') !== 'present') {
+    paragraphs.push(
+      `The address and the settings of the remote ${point.remote.name} go with it. To add that remote again after that, you need to know them.`
+    );
+  }
   if (sharing > 0) {
     paragraphs.push(
       [

@@ -181,6 +181,29 @@ describe('removing a recovery point', () => {
     expect(asked().paragraphs.slice(2)).toEqual(['Another recovery point keeps the same commit.']);
   });
 
+  it("says that a removed remote's address goes with it, until the remote is back", async () => {
+    const remoteRemoval = (
+      id: string,
+      remoteState: NonNullable<ListedRecoveryPoint['remoteState']>
+    ): ListedRecoveryPoint => ({
+      ...deletion(id, { ...removed('holiday-menu', MENU), remoteBranch: 'origin/holiday-menu' }),
+      operation: 'remote-remove',
+      label: 'Removed remote origin',
+      remote: { name: 'origin', settings: { url: ['https://example.com/shop/web.git'] } },
+      remoteState
+    });
+
+    await mount(remoteRemoval('one', 'gone'));
+    await forgetFirst();
+    expect(asked().paragraphs.slice(2)).toEqual([
+      'The address and the settings of the remote origin go with it. To add that remote again after that, you need to know them.'
+    ]);
+
+    await mount(remoteRemoval('two', 'present'));
+    await forgetFirst();
+    expect(asked().paragraphs).toHaveLength(2);
+  });
+
   it('shows why it is still there when Git did not let go of the commits', async () => {
     const refusal =
       'The recovery point was not removed, because Git did not let go of its commits: fatal: it is locked';
