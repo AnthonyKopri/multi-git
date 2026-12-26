@@ -15,6 +15,7 @@ import { HttpError } from '../middleware/error-handler';
 import { operations } from '../operations/registry';
 import { runGitCommand } from '../git/run';
 import { ensureAgentForRepo } from '../ssh/agent-session';
+import { fetchWithWayBack } from '../safety-net/pruning-fetch';
 import type { RepoGroup } from '../../shared/config-types';
 
 export const groupsRouter: Router = Router();
@@ -179,9 +180,14 @@ groupsRouter.post(
         try {
           // The same identity preparation every network operation does.
           await ensureAgentForRepo(member.repoPath);
-          await runGitCommand(member.repoPath, ['fetch', '--all', '--prune'], null, {
-            signal: operation.signal
-          });
+          await fetchWithWayBack(
+            member.repoPath,
+            { prune: true, signal: operation.signal },
+            (gitOptions) =>
+              runGitCommand(member.repoPath, [...gitOptions, 'fetch', '--all', '--prune'], null, {
+                signal: operation.signal
+              })
+          );
           results[index] = { repoPath: member.repoPath, ok: true, message: 'Fetched' };
         } catch (error) {
           results[index] = {

@@ -16,6 +16,7 @@ import { HttpError } from '../middleware/error-handler';
 import { withRepoLock } from '../git/lock';
 import { captureCheckpoint } from '../safety-net/checkpoints';
 import { recordPruned, recordRemote } from '../safety-net/removed-remote';
+import { fetchWithWayBack } from '../safety-net/pruning-fetch';
 import { operations } from '../operations/registry';
 import { ensureAgentForRepo } from '../ssh/agent-session';
 import { runGitCommand } from '../git/run';
@@ -251,33 +252,36 @@ remotesRouter.post(
     // reported as one failed target instead of failing the whole run.
     const results: { remote: string; ok: boolean; message?: string }[] = [];
 
-    for (const [index, remote] of remotes.entries()) {
-      if (operation.cancelled) {
-        break;
-      }
-
-      operation.update({ completed: index, message: `Fetching ${remote.name}` });
-
-      try {
-        const args = ['fetch', remote.name];
-        if (prune) {
-          args.push('--prune');
+    // A remote can be set to prune on every fetch, whatever was asked for here.
+    await fetchWithWayBack(repoPath, { prune, signal: operation.signal }, async (gitOptions) => {
+      for (const [index, remote] of remotes.entries()) {
+        if (operation.cancelled) {
+          break;
         }
 
-        await runGitCommand(repoPath, args, sshKeyPath ?? null, {
-          signal: operation.signal,
-          envOverrides: { GIT_TERMINAL_PROMPT: '0' }
-        });
+        operation.update({ completed: index, message: `Fetching ${remote.name}` });
 
-        results.push({ remote: remote.name, ok: true });
-      } catch (error) {
-        results.push({
-          remote: remote.name,
-          ok: false,
-          message: error instanceof Error ? error.message : 'Fetch failed'
-        });
+        try {
+          const args = [...gitOptions, 'fetch', remote.name];
+          if (prune) {
+            args.push('--prune');
+          }
+
+          await runGitCommand(repoPath, args, sshKeyPath ?? null, {
+            signal: operation.signal,
+            envOverrides: { GIT_TERMINAL_PROMPT: '0' }
+          });
+
+          results.push({ remote: remote.name, ok: true });
+        } catch (error) {
+          results.push({
+            remote: remote.name,
+            ok: false,
+            message: error instanceof Error ? error.message : 'Fetch failed'
+          });
+        }
       }
-    }
+    });
 
     operation.succeed(`${results.filter((entry) => entry.ok).length}/${remotes.length} fetched`);
     res.json({ success: true, results, cancelled: operation.cancelled });
