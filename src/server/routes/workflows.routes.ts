@@ -25,6 +25,7 @@ import { withRepoLock } from '../git/lock';
 import { readStatus } from '../git/read-status';
 import { integrationPreflight } from '../git/integrate-preflight';
 import { asOperation } from '../operations/as-operation';
+import { fetchWithWayBack } from '../safety-net/pruning-fetch';
 
 export const workflowsRouter: Router = Router();
 
@@ -244,7 +245,12 @@ workflowsRouter.post(
         // pull also respects an upstream with a different remote/branch name.
         const mode = confirmed === true && check.strategy === 'merge' ? '--no-rebase'
           : confirmed === true && check.strategy === 'rebase' ? '--rebase' : '--ff-only';
-        return runSyncOperationWithProfile(repoPath, ['pull', mode], profileId, undefined, { signal });
+        // A pull prunes too where `fetch.prune` is set.
+        return fetchWithWayBack(repoPath, { prune: false, signal }, (gitOptions) =>
+          runSyncOperationWithProfile(repoPath, [...gitOptions, 'pull', mode], profileId, undefined, {
+            signal
+          })
+        );
       })
     );
 

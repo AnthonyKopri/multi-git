@@ -139,7 +139,7 @@ The top toolbar contains the normal remote workflow:
 
 | Control | What it does | Git equivalent |
 | --- | --- | --- |
-| **Fetch** | Downloads origin refs and prunes deleted remote refs without changing your files. | `git fetch --prune origin` |
+| **Fetch** | Downloads origin refs and prunes deleted remote refs without changing your files. A pruned branch with work that is in no other branch can be brought back from [Safety Net](#safety-net). | `git fetch --prune origin` |
 | **Pull** | Pulls the current branch from origin. | `git pull origin <branch>` |
 | **Push** | Pushes the current branch and establishes upstream tracking. | `git push -u origin <branch>` |
 | **Publish** | The same button, labelled and shaped differently while the branch has no upstream on origin yet. | `git push -u origin <branch>` |
@@ -479,7 +479,12 @@ operation did:
     uncommitted work of a removed worktree comes back the same way.
   - A **remote branch that was pruned** is listed by name, such as
     `origin/topic`, and comes back as the local branch `topic`. A
-    remote-tracking branch would only be pruned again.
+    remote-tracking branch would only be pruned again. Fetching removes the
+    branches that are gone on the server as well, and so does a pull where Git is
+    set to prune. Most of those were merged, so there is a row only for the ones
+    with changes that Multi-Git finds in no other branch. It recognizes rebase and
+    squash merges as well, and if it cannot tell, there is a row. Fetches you run
+    in a terminal are not recorded.
   - A **removed remote** is added again with its settings and its remote-tracking
     branches, and the local branches that followed it do so again. Nothing is
     downloaded or sent. A sign-in or a token in its address is never saved, nor is

@@ -57,7 +57,7 @@ function recordableUrl(url: string): string | null {
 }
 
 /** Whether a fetch refspec, such as `+refs/heads/*:refs/remotes/origin/*`, writes this ref. */
-function fetchesInto(refspec: string, ref: string): boolean {
+export function fetchesInto(refspec: string, ref: string): boolean {
   const separator = refspec.indexOf(':');
   if (separator === -1) {
     return false;
