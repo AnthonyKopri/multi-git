@@ -6,6 +6,7 @@
 // be made to fail after a long download on demand, so this stands in for it with
 // the output such a failure produces.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import request from './helpers/request';
 
 import { GitError } from '../src/server/git/run';
@@ -118,5 +119,27 @@ describe('a failed clone', () => {
 
     expect(timers).toHaveBeenCalled();
     timers.mockRestore();
+  });
+});
+
+describe('a clone without a folder name', () => {
+  it.each([
+    ['https://example.com/team/repo.git', 'repo'],
+    ['https://name:token@example.com/team/repo.git', 'repo'],
+    ['git@example.com:team/repo.git', 'repo'],
+    ['https://example.com/~shop/web@2.git', 'web-2'],
+    ['svn://name@example.com/team/repo', 'repo'],
+    ['https://name:to/ken@example.com/repo.git', 'repo'],
+    // The last part of these is a sign-in, or can be one.
+    ['https://name:token@example.com', 'example.com'],
+    ['https://name:to/ken@example.com', 'repository'],
+    ['https://name:token', 'repository']
+  ])('from %s goes into %s', async (url, folder) => {
+    mocks.runGitCommand.mockResolvedValue({ stdout: '', stderr: '' });
+    const parentDir = createTempDir();
+
+    const response = await post({ url, parentDir }).expect(200);
+
+    expect(response.body.repoPath).toBe(path.join(parentDir, folder));
   });
 });

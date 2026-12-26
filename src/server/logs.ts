@@ -9,6 +9,7 @@
 // entry carries a sequence number so a reader can order what arrives.
 import type { Response } from 'express';
 
+import { redactSignIns } from './process/redact';
 import type { LogCommand, LogEntry, LogType } from '../shared/log-types';
 
 export type { LogCommand, LogEntry, LogType } from '../shared/log-types';
@@ -46,15 +47,23 @@ function cap(text: string): string {
   return text.length > LOG_TEXT_MAX ? `${text.slice(0, LOG_TEXT_MAX)}… (truncated)` : text;
 }
 
-/** Records a line and pushes it to every live subscriber. */
+/**
+ * Records a line and pushes it to every live subscriber.
+ *
+ * Every line passes here, so this is where the sign-in of an address is taken
+ * out. Git prints some itself, and an error answer that quotes one comes back
+ * as a line from the window. Before the cap, which could cut one in half.
+ */
 export function appendLog(input: LogInput): LogEntry {
   const entry: LogEntry = {
     seq: nextSeq++,
     ts: Date.now(),
     type: normalizeType(input.type),
-    text: cap(input.text),
+    text: cap(redactSignIns(input.text)),
     ...(input.repoPath === undefined ? {} : { repoPath: input.repoPath }),
-    ...(input.command === undefined ? {} : { command: input.command })
+    ...(input.command === undefined
+      ? {}
+      : { command: { ...input.command, argv: input.command.argv.map(redactSignIns) } })
   };
 
   buffer.push(entry);
