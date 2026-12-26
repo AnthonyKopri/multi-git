@@ -12,6 +12,14 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Changed
+
+- **The MCP server uses version 2.6.0 of the MCP library**, up from 2.5.0. The
+  new parts of the library are experimental extensions that Multi-Git does not
+  turn on, so its MCP server works as before.
+- **Archives are read with tar 8.1.10**, up from 8.1.9. Multi-Git uses tar when
+  it installs or updates the terminal edition.
+
 ### Fixed
 
 - **Saving an identity or signing settings works when Git lists them twice.** If
@@ -23,6 +31,12 @@ or Security. Remove empty headings when preparing a release.
 
 ### Security
 
+- **The desktop edition runs on Electron 45.8.2**, up from 45.7.0, with
+  Chromium 156.0.8078.159 and Node.js 24.24.0. It carries Chromium security
+  fixes for bugs rated critical, among them CVE-2026-121035 and CVE-2026-155242
+  from [Chrome's Extended Stable notes of 15 December](https://chromereleases.googleblog.com/2026/12/extended-stable-update-for-desktop_01746129279.html)
+  and [17 December](https://chromereleases.googleblog.com/2026/12/extended-stable-update-for-desktop_01884818848.html),
+  plus fixes backported from ANGLE, Chromium, Dawn, PDFium, Skia and V8.
 - **Archives are read with tar 8.1.9**, up from 8.1.8. On Linux and macOS, an
   archive could create a symbolic link that points outside the folder it is
   unpacked into ([GHSA-4fq2-59rh-c7cw](https://github.com/isaacs/node-tar/security/advisories/GHSA-4fq2-59rh-c7cw),
