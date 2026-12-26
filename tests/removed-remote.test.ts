@@ -450,6 +450,25 @@ describe('a removed remote', () => {
     expect(git(repo, 'config', '--get-all', 'branch.main.merge').trim()).toBe('refs/heads/copy');
   });
 
+  it("comes back whole after Git's own clean-up, for as long as its point lasts", async () => {
+    const { repo } = cloneOfServer();
+    await removeRemote(repo).expect(200);
+    // Branches that were only ever fetched are not in the reflog of HEAD. These
+    // are, because they were made here, and that alone would keep them.
+    git(repo, 'reflog', 'expire', '--expire=now', 'HEAD');
+    git(repo, 'gc', '-q', '--prune=now');
+
+    const { id } = await pointFor(repo, 'remote-remove');
+    const { body } = await bringBack(repo, { pointId: id }).expect(200);
+
+    expect(body.results[0].label).toBe(
+      'Added the remote origin again, with 3 branches. main follows it again.'
+    );
+    for (const name of REMOTE_ONLY) {
+      expect(tipOf(repo, `refs/remotes/origin/${name}`)).toBe(tips[name]);
+    }
+  });
+
   it('comes back without the branches whose commits Git has cleaned up, and says so', async () => {
     const { repo } = cloneOfServer();
     await removeRemote(repo).expect(200);
