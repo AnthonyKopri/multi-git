@@ -740,6 +740,8 @@ The row's buttons also give their width back when the pointer is elsewhere, so a
 
 The **Terminal** panel runs along the bottom of the window, collapsed to its header until you open it. It is a record of what Multi-Git did, written by the part of the app that runs the commands — so each line is the real argument vector, with the working directory, the environment the app added on your behalf, the exit code and how long it took. You can copy any of them and run it yourself, because it is what ran.
 
+One thing is left out: a sign-in in an address. `https://name:token@host/repo.git` is shown as `https://***@host/repo.git`, in the commands and in what Git printed. Git itself was given the full address, so put the sign-in back before you run such a line yourself. Where it is not clear where the sign-in ends, `***` stands for the whole address.
+
 A single refresh runs more than forty Git commands and nearly all of them are questions, so those are folded away behind the **Reads** toggle rather than burying the command you came to look at. Lines are filtered to the repository this window has open; **All repos** shows everything, which is what you want when two windows are doing different things. The filter box searches the text.
 
 Two buttons hand the repository to a real shell:

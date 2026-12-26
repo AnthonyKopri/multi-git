@@ -10,7 +10,8 @@
 import { DEFAULT_TIMEOUT_MS, runProcess } from '../process/run';
 import { buildSshCommandLine } from '../ssh/command';
 import { isSshConfigIsolationEnabled, readConfig } from '../config/store';
-import { gitCommandKind } from './command-kind';
+import { gitCommandKind, gitSubcommand } from './command-kind';
+import { redactAddress } from '../process/redact';
 import { appendLog } from '../logs';
 import type { LogCommand } from '../logs';
 
@@ -120,6 +121,25 @@ function addedEnv(env: NodeJS.ProcessEnv): Record<string, string> | undefined {
   return Object.keys(added).length === 0 ? undefined : added;
 }
 
+/** Commands that can be given the address of a repository. */
+const TAKES_ADDRESS: ReadonlySet<string> = new Set(['clone', 'ls-remote', 'remote', 'submodule']);
+
+/** `remote.<name>.url`, `remote.<name>.pushurl` and `url.<address>.insteadOf`. */
+const ADDRESS_SETTING = /^(?:url\.|remote\..*\.(?:push)?url$)/i;
+
+/**
+ * The arguments as the log may show them: as they are, except that `***` stands
+ * for a sign-in in an address. The command itself runs with the real one.
+ */
+function loggedArgs(args: readonly string[]): readonly string[] {
+  const subcommand = gitSubcommand(args) ?? '';
+  const takesAddress =
+    TAKES_ADDRESS.has(subcommand) ||
+    (subcommand === 'config' && args.some((arg) => ADDRESS_SETTING.test(arg)));
+
+  return takesAddress ? args.map((arg) => (arg.startsWith('-') ? arg : redactAddress(arg))) : args;
+}
+
 /**
  * Writes one invocation to the log.
  *
@@ -133,8 +153,9 @@ function recordCommand(
   outcome: { durationMs: number; exitCode?: number }
 ): void {
   try {
+    const shown = loggedArgs(args);
     const command: LogCommand = {
-      argv: ['git', ...args],
+      argv: ['git', ...shown],
       cwd: repoPath,
       kind: gitCommandKind(args),
       ...outcome
@@ -148,7 +169,7 @@ function recordCommand(
     appendLog({
       // The text is the readable form; `command` carries the parts a reader
       // needs to copy or filter by.
-      text: `git ${args.join(' ')}`,
+      text: `git ${shown.join(' ')}`,
       type: outcome.exitCode === 0 ? 'cmd' : 'error',
       repoPath,
       command
