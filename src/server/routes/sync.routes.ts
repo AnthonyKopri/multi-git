@@ -24,6 +24,7 @@ import { ensureAgentForRepo } from '../ssh/agent-session';
 import { asOperation } from '../operations/as-operation';
 import { HttpError } from '../middleware/error-handler';
 import { fetchWithAutoPull } from '../workflows/sync';
+import { fetchWithWayBack } from '../safety-net/pruning-fetch';
 
 /** Routes that operate on an existing repository. */
 export const syncRouter: Router = Router();
@@ -141,9 +142,15 @@ syncRouter.post(
 
     // --prune drops remote-tracking refs whose branches were deleted upstream.
     const result = await asOperation('git.fetch', repoPath, 'Fetching origin', (signal) =>
-      runSyncOperationWithProfile(repoPath, ['fetch', '--prune', 'origin'], profileId, sshKeyPath, {
-        signal
-      })
+      fetchWithWayBack(repoPath, { prune: true, signal }, (gitOptions) =>
+        runSyncOperationWithProfile(
+          repoPath,
+          [...gitOptions, 'fetch', '--prune', 'origin'],
+          profileId,
+          sshKeyPath,
+          { signal }
+        )
+      )
     );
 
     res.json({ success: true, ...result });

@@ -63,6 +63,15 @@ or Security. Remove empty headings when preparing a release.
   address is never written down, and the question before it is added says so.
   Branches pruned by earlier versions come back too. Those versions did not
   record a removed remote's address, so its row leads to Repository → Remotes.
+- **A branch that a fetch removes can be brought back too.** Fetching, by hand, in
+  the background or for a whole group, drops the remote branches that are gone on
+  the server. Somebody else's branch that you only knew as `origin/topic` was then
+  gone without a trace. It now gets a row in Safety Net and comes back as a local
+  branch, also after a fetch that failed or was cancelled halfway, and after a pull
+  where Git is set to prune. Branches whose changes are in another branch leave no
+  row, whether they were merged, rebased or squashed. Git's own clean-up, which can
+  follow a fetch and could delete such a branch's commits at once, now waits until
+  they are recorded.
 - **Safety Net no longer offers a reset after a submodule was deinitialized or
   all changes were discarded.** It returned nothing there either, and took newer
   commits off the branch. These rows now lead to what does bring the work back:

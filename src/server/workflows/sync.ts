@@ -11,6 +11,7 @@ import { readConfig } from '../config/store';
 import { runSyncOperationWithProfile } from '../ssh/profiles';
 import type { SyncOutcome } from '../ssh/profiles';
 import { ensureAgentForRepo } from '../ssh/agent-session';
+import { fetchWithWayBack } from '../safety-net/pruning-fetch';
 import { shouldAutoPull, autoPullBlockedReason } from '../../shared/auto-pull';
 import type { AutoPullOutcome } from '../../shared/api-types';
 import { operations } from '../operations/registry';
@@ -46,12 +47,23 @@ export async function fetchWithAutoPull(
     const result = await withRepoLock(repoPath, async (): Promise<FetchWorkflowResult> => {
       await ensureAgentForRepo(repoPath, profileId);
       // --prune drops remote-tracking refs whose branches were deleted upstream.
-      const fetched = await runSyncOperationWithProfile(
+      const fetched = await fetchWithWayBack(
         repoPath,
-        [...(options.quiet ? QUIET_FETCH_OPTIONS : []), 'fetch', '--prune', 'origin'],
-        profileId,
-        sshKeyPath,
-        { signal: operation.signal }
+        { prune: true, signal: operation.signal },
+        (gitOptions) =>
+          runSyncOperationWithProfile(
+            repoPath,
+            [
+              ...gitOptions,
+              ...(options.quiet ? QUIET_FETCH_OPTIONS : []),
+              'fetch',
+              '--prune',
+              'origin'
+            ],
+            profileId,
+            sshKeyPath,
+            { signal: operation.signal }
+          )
       );
 
       if (readConfig().settings?.autoPull !== true) {
