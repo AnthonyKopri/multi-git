@@ -6,7 +6,12 @@ import { refArg } from '../git/args';
 import { withRepoLock } from '../git/lock';
 import { GitError, buildSshCommand, runGitCommand } from '../git/run';
 import type { GitCommandOptions } from '../git/run';
-import { getToggledRemoteUrl, isLikelyHttpRemote, parseRemoteUrl } from '../git/remote';
+import {
+  getToggledRemoteUrl,
+  isLikelyHttpRemote,
+  parseRemoteUrl,
+  withoutSignIn
+} from '../git/remote';
 import { updateRemote } from '../git/remotes';
 import { getStoredOriginRemoteUrl, runSyncOperationWithProfile } from '../ssh/profiles';
 import { createAskpassBridge } from '../ssh/askpass';
@@ -203,9 +208,15 @@ syncRouter.post(
   }
 );
 
-/** Falls back to the last path segment of the clone URL. */
+/**
+ * Falls back to the last path segment of the clone URL. Without its sign-in,
+ * which would be that segment in `https://name:token@host`. Where it is not
+ * clear where the sign-in ends, only a path after the last `@` is certain.
+ */
 function deriveRepoNameFromUrl(url: string): string {
-  const trimmed = String(url).trim().replace(/\/+$/, '').replace(/\.git$/i, '');
+  const typed = String(url).trim();
+  const address = withoutSignIn(typed) ?? /@([^@/]*\/[^@]*)$/.exec(typed)?.[1] ?? '';
+  const trimmed = address.replace(/\/+$/, '').replace(/\.git$/i, '');
   const lastSegment = trimmed.split(/[/:]/).pop() ?? '';
   const safe = lastSegment.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '');
   return safe || 'repository';

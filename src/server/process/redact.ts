@@ -7,7 +7,68 @@
 // token it rejected. Redacting only the arguments would miss every one of
 // those, so this runs over stdout, stderr, and the recorded argv alike.
 
+import { withoutSignIn } from '../git/remote';
+
 export const REDACTED = '***';
+
+/**
+ * `scheme://`, and then everything up to the last `@` before a space, a quote
+ * or the next address. `https//` and `https:/` are what a typo makes of one.
+ *
+ * Stopping at the next address also keeps this linear, which matters because a
+ * server can put any text it likes into what Git prints.
+ */
+const BEFORE_AT =
+  /(?<![a-z0-9+-])([a-z][a-z0-9+-]{0,20}:\/\/|https?(?::\/|;?\/\/))((?:(?!:\/\/|https?(?::\/|;?\/\/))[^\s"<>])*)@/gi;
+
+/** HTTP and FTP, also as the end of a longer name or with a letter missing. */
+const TAKES_TOKEN_AS_NAME = /^(?:[htps]*t[htps]*|.*(?:ht|f)tps?)\W*$/i;
+
+/** A host and the start of a path. An `@` after that belongs to the path. */
+const HOST_AND_PATH =
+  /^(?:[^:@/?#]+|(?:localhost|(?=[^:@/?#]*\.)[^:@/?#]+|\[[^\]@]*\]):\d+)\//i;
+
+/** Over SSH a name without a password is part of the address. */
+const SSH_NAME_ONLY = /^ssh:\/\/[^:@/?#]+@[^@/?#]*\//i;
+
+/**
+ * Takes the sign-in out of every address in a text, such as Git's own output.
+ *
+ * Nobody registers these as a secret: `https://name:token@host/…` is simply how
+ * a remote is written down. A sign-in always ends with an `@`, so everything in
+ * front of the last one goes, unless that is plainly a host and a path.
+ */
+export function redactSignIns(text: string): string {
+  if (!text.includes('@')) {
+    return text;
+  }
+
+  return text.replace(BEFORE_AT, (found: string, scheme: string, before: string) => {
+    const canBeSignIn = TAKES_TOKEN_AS_NAME.test(scheme) || /^[^@/?#]*:/.test(before);
+    return canBeSignIn && !HOST_AND_PATH.test(before) ? `${scheme}${REDACTED}@` : found;
+  });
+}
+
+/**
+ * One address, given to a command as an argument, without its sign-in.
+ *
+ * Stricter than `redactSignIns`, because all of it is known to be an address:
+ * a query goes too, since it can carry a token, and when it is not clear where
+ * the sign-in ends, nothing of the address is shown.
+ */
+export function redactAddress(address: string): string {
+  const clean = withoutSignIn(address);
+
+  if (clean === address || SSH_NAME_ONLY.test(address)) {
+    return address;
+  }
+  if (clean === null) {
+    return REDACTED;
+  }
+  return address
+    .replace(/:\/\/[^/?#]*@/, `://${REDACTED}@`)
+    .replace(/\?.*$/s, `?${REDACTED}`);
+}
 
 /**
  * Secrets worth acting on.
