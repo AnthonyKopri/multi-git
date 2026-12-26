@@ -12,6 +12,8 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+## [6.0.5] - 2026-12-26
+
 ### Changed
 
 - **The MCP server uses version 2.6.0 of the MCP library**, up from 2.5.0. The
@@ -1558,7 +1560,8 @@ name says, without waiting for you to press Fetch.
 
 - Initial release.
 
-[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.4...HEAD
+[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.5...HEAD
+[6.0.5]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.4...Release_v6.0.5
 [6.0.4]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.3...Release_v6.0.4
 [6.0.3]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.2...Release_v6.0.3
 [6.0.2]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.1...Release_v6.0.2
