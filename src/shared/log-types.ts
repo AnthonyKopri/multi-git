@@ -19,7 +19,10 @@ export type CommandKind = 'read' | 'write';
 
 /** What actually ran, for an entry that describes a command. */
 export interface LogCommand {
-  /** The real argument vector, executable first. Runnable as it stands. */
+  /**
+   * The real argument vector, executable first. Runnable as it stands, unless
+   * an address in it had a sign-in: that is replaced with `***`.
+   */
   argv: string[];
   cwd: string;
   /**

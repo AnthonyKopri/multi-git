@@ -92,6 +92,18 @@ or Security. Remove empty headings when preparing a release.
   names now end in an ellipsis, and the buttons that move a commit stay in the
   row.
 
+### Security
+
+- **The Terminal Log no longer shows a sign-in in an address.** A remote such as
+  `https://name:token@host/repo.git` was logged with its token when it was added,
+  changed or cloned, and Git's own messages could repeat it. It is now shown as
+  `https://***@host/repo.git`, and Git is still given the full address. The same
+  goes for `backend.log`, where the background process writes failed requests on
+  disk. If you added a token this way and shared either log, replace the token.
+- **A cloned folder is no longer named after a token.** That happened without a
+  folder name and with an address that ends at the host, as in
+  `https://name:token@host`.
+
 ## [6.0.5] - 2026-12-26
 
 ### Changed
