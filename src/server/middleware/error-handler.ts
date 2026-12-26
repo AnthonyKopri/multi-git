@@ -4,6 +4,7 @@
 // that was repeated in roughly 65 catch blocks. Handlers now let errors
 // propagate and this decides the status and the message. Express 5 passes a
 // rejected promise from an async handler to next(), so they need no wrapper.
+import { format } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 
 import { GitError } from '../git/run';
@@ -16,6 +17,7 @@ import { LfsError } from '../git/lfs';
 import { PatchError } from '../git/patches';
 import { BisectError } from '../git/bisect';
 import { NotesError } from '../git/notes';
+import { redactSignIns } from '../process/redact';
 import { CommandFailedError, CommandSpawnError } from '../process/runner';
 import { RepoPathError } from './repo-path';
 
@@ -127,7 +129,9 @@ export function errorHandler(
   const { statusCode, message, code, documentation } = classify(error, 'Unexpected server error');
 
   if (statusCode >= 500) {
-    console.error('Request failed:', error);
+    // The background server writes this to backend.log, and the error holds
+    // Git's own output, which can quote an address with its sign-in.
+    console.error(redactSignIns(format('Request failed:', error)));
   }
 
   res.status(statusCode).json({
