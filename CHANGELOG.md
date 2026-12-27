@@ -12,6 +12,8 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+## [6.0.6] - 2026-12-27
+
 ### Fixed
 
 - **Safety Net brings back deleted branches and dropped stashes.** Both were
@@ -1661,7 +1663,8 @@ name says, without waiting for you to press Fetch.
 
 - Initial release.
 
-[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.5...HEAD
+[Unreleased]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.6...HEAD
+[6.0.6]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.5...Release_v6.0.6
 [6.0.5]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.4...Release_v6.0.5
 [6.0.4]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.3...Release_v6.0.4
 [6.0.3]: https://github.com/AnthonyKopri/multi-git/compare/Release_v6.0.2...Release_v6.0.3
