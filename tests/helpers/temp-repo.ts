@@ -24,9 +24,16 @@ export function git(cwd: string, ...args: string[]): string {
       // corporate setups commonly use it to add
       // `url.https://github.com/.insteadOf git@github.com:`, which silently
       // rewrites what `git remote get-url` reports, so a fixture asserting on
-      // an SSH remote failed there and nowhere else. Count 0 means git reads no
-      // entries, whatever the surrounding environment set.
-      GIT_CONFIG_COUNT: '0',
+      // an SSH remote failed there and nowhere else. Counting only the one entry
+      // below means git reads no other, whatever the surrounding environment set.
+      //
+      // That entry stops a commit or a fetch from leaving git's own maintenance
+      // running in the background. It holds `objects/maintenance.lock` for a
+      // moment, and a fixture that was renamed or copied in that moment kept the
+      // lock for good. Git then skips every later clean-up there without a word.
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'maintenance.auto',
+      GIT_CONFIG_VALUE_0: 'false',
       GIT_TERMINAL_PROMPT: '0'
     }
   });
