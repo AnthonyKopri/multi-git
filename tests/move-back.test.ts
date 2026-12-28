@@ -222,7 +222,7 @@ describe.each(['Restore', 'Undo'] as const)('%s', (name) => {
 
     expect(asked).toContain(`main from ${short(merged)} back to ${short(before)}`);
     expect(asked).toContain('The branch you are on, other, and your files stay as they are.');
-    expect(asked).not.toMatch(/hard/);
+    expect(asked).not.toMatch(/hard|lost/);
     // Asking is all it did.
     expect(tipOf(repo, 'main')).toBe(merged);
     expect(standing(repo)).toEqual(untouched);
@@ -270,6 +270,25 @@ describe.each(['Restore', 'Undo'] as const)('%s', (name) => {
     expect(git(repo, 'status', '--porcelain', '--untracked-files=no')).toBe('');
     expect(fs.existsSync(path.join(repo, 'side.txt'))).toBe(false);
     expect(answer.label).toBe(`Restored main to ${short(before)}.`);
+  });
+
+  it('says that uncommitted work is lost with that reset, and it is', async () => {
+    const { repo } = await mergeSide();
+    const readme = git(repo, 'show', 'HEAD:README.md');
+    leaveWorkUnfinished(repo);
+    expect(await question(repo)).toContain('Uncommitted changes to tracked files are lost too');
+
+    await putBack(repo);
+
+    // Neither what was staged nor what was edited is left, while a file that git
+    // was never told about is not touched.
+    expect(fs.existsSync(path.join(repo, 'staged.txt'))).toBe(false);
+    expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8').replace(/\r\n/g, '\n')).toBe(readme);
+    expect(fs.readFileSync(path.join(repo, 'untracked.txt'), 'utf8')).toBe('never added\n');
+    // No recovery point holds them either, which is what the question warns of.
+    for (const point of await points(repo)) {
+      expect(point.stashRef).toBeUndefined();
+    }
   });
 
   it('moves the branch from a detached HEAD, which stays where it is', async () => {

@@ -735,7 +735,7 @@ describe('the row of an operation that moved the branch', () => {
     expect(asked()).toEqual({
       title: 'Restore ref',
       message:
-        'Reset main back to aaaaaaaa?\n\nThis is a hard reset: anything committed since "Merge side" goes with it. A new recovery point is recorded first.',
+        'Reset main back to aaaaaaaa?\n\nThis is a hard reset: anything committed since "Merge side" goes with it. A new recovery point is recorded first.\n\nUncommitted changes to tracked files are lost too, and a recovery point does not keep them. Commit or stash them first if you need them.',
       confirmLabel: 'Restore',
       danger: true
     });
