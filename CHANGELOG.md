@@ -12,6 +12,20 @@ Add changes here under the headings Added, Changed, Deprecated, Removed, Fixed,
 or Security. Remove empty headings when preparing a release.
 -->
 
+### Changed
+
+- **Archives are read with tar 8.1.12**, up from 8.1.10. When the system stores
+  only part of a write, unpacking now writes the rest instead of leaving it out.
+  Multi-Git uses tar when it installs or updates the terminal edition.
+
+### Fixed
+
+- **Restore and Undo say that uncommitted changes are lost too.** With the branch
+  still checked out, both are a hard reset, which also discards what you changed
+  in tracked files and did not commit. The question only mentioned commits, and
+  no recovery point keeps those changes. It now says so and suggests committing
+  or stashing them first. The terminal edition's question for Restore does too.
+
 ## [6.0.6] - 2026-12-27
 
 ### Fixed

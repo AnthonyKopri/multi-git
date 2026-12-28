@@ -238,7 +238,7 @@ describe('an undoable operation', () => {
       'Undo "Merge side" — puts main back at aaaaaaaa'
     );
     expect(dialogs.confirmDialog).toHaveBeenCalledExactlyOnceWith(
-      'Undo "Merge side"? This hard-resets main back to aaaaaaaa, discarding anything committed since.',
+      'Undo "Merge side"? This hard-resets main back to aaaaaaaa, discarding anything committed since.\n\nUncommitted changes to tracked files are lost too, and a recovery point does not keep them. Commit or stash them first if you need them.',
       { title: 'Undo operation', confirmLabel: 'Undo', danger: true }
     );
     expect(endpoints.undoOperation).toHaveBeenCalledExactlyOnceWith('checkpoint-1', false);

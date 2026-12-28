@@ -45,13 +45,20 @@ function whatStays(plan: MoveBackPlan): string {
   return `${here} and your files stay as they are.`;
 }
 
+/**
+ * What a hard reset takes besides commits. A recovery point records where the
+ * branches are, not the files, so nothing brings these edits back.
+ */
+const UNCOMMITTED_IS_LOST =
+  'Uncommitted changes to tracked files are lost too, and a recovery point does not keep them. Commit or stash them first if you need them.';
+
 /** Asked before a recovery point is restored. `label` is what the point calls itself. */
 export function restoreQuestion(label: string, plan: MoveBackPlan): string {
   const name = shortRef(plan.ref);
   const to = shortOid(plan.oid);
 
   if (plan.movesFiles) {
-    return `Reset ${name} back to ${to}?\n\nThis is a hard reset: anything committed since "${label}" goes with it. A new recovery point is recorded first.`;
+    return `Reset ${name} back to ${to}?\n\nThis is a hard reset: anything committed since "${label}" goes with it. A new recovery point is recorded first.\n\n${UNCOMMITTED_IS_LOST}`;
   }
   if (plan.from === null) {
     return `Create ${name} again at ${to}?\n\nThat branch no longer exists. ${whatStays(plan)}`;
@@ -65,7 +72,7 @@ export function undoQuestion(label: string, plan: MoveBackPlan): string {
   const to = shortOid(plan.oid);
 
   if (plan.movesFiles) {
-    return `Undo "${label}"? This hard-resets ${name} back to ${to}, discarding anything committed since.`;
+    return `Undo "${label}"? This hard-resets ${name} back to ${to}, discarding anything committed since.\n\n${UNCOMMITTED_IS_LOST}`;
   }
   if (plan.from === null) {
     return `Undo "${label}"? The branch ${name} no longer exists, so it is created again at ${to}.\n\n${whatStays(plan)}`;
