@@ -8,7 +8,7 @@ Security fixes are currently applied to the latest release line only.
 
 | Version | Supported |
 | --- | --- |
-| Latest `1.0.x` release | Yes |
+| [Latest release](https://github.com/AnthonyKopri/multi-git/releases/latest) | Yes |
 | Older releases | No |
 
 Before reporting an issue, confirm it still exists on the latest release or current `main` branch when it is safe to do so.

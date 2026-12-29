@@ -27,7 +27,7 @@ multi-git update
 multi-git update --rollback
 ```
 
-Updates never happen on their own. `update` downloads the newest stable release for this system, checks it against the release's `SHA256SUMS.txt`, unpacks it with the same refusals as the installer (no links, no paths outside the folder), runs it once, and only then switches to it. A terminal that is already running keeps its version. The previous version is kept for rollback. The desktop app can also upgrade the installed copy from the one it carries, but never replaces a newer one with an older one.
+Updates never happen on their own. `update` downloads the newest stable release for this system, checks it against the release's `SHA256SUMS.txt`, unpacks it with the same refusals as the installer (no links, no paths outside the folder), runs it once, and only then switches to it. A terminal that is already running keeps its version. The previous version is kept for rollback. A nightly build looks for the newest nightly build instead, and does not move to a stable release. The desktop app can also upgrade the installed copy from the one it carries, but never replaces a newer one with an older one.
 
 Standalone archives update in their extracted folder without changing PATH. `update --rollback` checks and restores the retained previous version. Cleanup waits until sessions using an older payload have exited.
 

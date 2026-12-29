@@ -25,6 +25,8 @@ or Security. Remove empty headings when preparing a release.
   in tracked files and did not commit. The question only mentioned commits, and
   no recovery point keeps those changes. It now says so and suggests committing
   or stashing them first. The terminal edition's question for Restore does too.
+- **The security policy names the right version.** It still said that only 1.0.x
+  gets security fixes. It now points to the latest release, whatever its number.
 
 ## [6.0.6] - 2026-12-27
 
