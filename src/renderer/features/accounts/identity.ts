@@ -7,7 +7,6 @@
 import * as api from '../../api/endpoints';
 import { errorMessage, isStale } from '../../api/client';
 import { activeProfile, getState, ruleProfileFor, update } from '../../state/store';
-import { confirmDialog } from '../../ui/dialogs';
 import { showToast } from '../../ui/toast';
 import { logToTerminal } from '../../ui/log';
 import type { ClientSshProfile } from '../../../shared/config-types';
@@ -71,33 +70,6 @@ export async function applyProfileIdentity(
       logToTerminal(`Failed to apply account identity: ${errorMessage(error)}`, 'error');
     }
     return false;
-  }
-}
-
-/**
- * After a manual account switch, offers to align the repository's author.
- *
- * Only asks when the two actually differ, so switching between profiles that
- * share an identity is silent.
- */
-export async function maybeOfferIdentity(profile: ClientSshProfile | null): Promise<void> {
-  const identity = profileIdentity(profile);
-  const { activeRepo, identity: current } = getState();
-
-  if (!identity || !activeRepo) {
-    return;
-  }
-  if (current && current.email === identity.email && current.name === identity.name) {
-    return;
-  }
-
-  const { confirmed } = await confirmDialog(
-    `Also set this repository's commit identity to ${identity.name} <${identity.email}>?`,
-    { title: 'Apply account identity', confirmLabel: 'Set Identity' }
-  );
-
-  if (confirmed) {
-    await applyProfileIdentity(profile);
   }
 }
 
