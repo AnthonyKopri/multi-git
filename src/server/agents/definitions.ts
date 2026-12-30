@@ -282,10 +282,3 @@ export function keepLaunches(keep: (launch: AgentLaunchRecord) => boolean): void
 export function listLaunches(): AgentLaunchRecord[] {
   return readConfig().agentLaunches ?? [];
 }
-
-/** Empties the launch history. Nothing outside it depends on what it held. */
-export function clearLaunches(): void {
-  const config = readConfig();
-  config.agentLaunches = [];
-  writeConfig(config);
-}

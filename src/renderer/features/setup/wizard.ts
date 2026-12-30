@@ -75,11 +75,6 @@ export function initWizard(elements: Elements, hooks: { openSshManager: () => vo
   ui.btnWizardFinish.addEventListener('click', () => void finishWizard());
 }
 
-/** Whether the guide is on screen. */
-export function wizardIsOpen(): boolean {
-  return !ui.setupWizard.classList.contains('hidden');
-}
-
 /** Shows the guide once, the first time this build is opened. */
 export function maybeStartWizard(experienceChosen: boolean): void {
   if (!experienceChosen) {
