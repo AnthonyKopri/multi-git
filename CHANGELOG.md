@@ -27,6 +27,11 @@ or Security. Remove empty headings when preparing a release.
   or stashing them first. The terminal edition's question for Restore does too.
 - **The security policy names the right version.** It still said that only 1.0.x
   gets security fixes. It now points to the latest release, whatever its number.
+- **The README matches the app again.** It said that macOS and Linux builds are
+  not published yet, and that switching accounts only offers to change the commit
+  author. All three platforms have builds, and the key and the author change
+  together. If the repository is already set up for another account, Multi-Git
+  asks first and lets you keep its author.
 
 ## [6.0.6] - 2026-12-27
 
