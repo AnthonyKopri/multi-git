@@ -45,8 +45,9 @@ line. Local builds and checksum generation do not need it.
 npm install
 ```
 
-This installs Express (the only runtime dependency) plus Electron and
-Electron Builder as dev dependencies.
+This installs the runtime dependencies (Express for the local server, Ink and
+React for the terminal edition, and a few more) and the development ones, such as
+Electron, Electron Builder, TypeScript and Vitest. `package.json` has the full list.
 
 `npm install` does **not** unpack the Electron runtime. The `electron` package
 has no postinstall script; it exposes the download as an explicit
@@ -74,7 +75,7 @@ npm run dev
 ```
 
 Desktop mode — runs the real Electron shell, which is what ships. Use this
-whenever you touch `main.js`, `preload.js`, window behaviour, or the native
+whenever you touch `src/main/` (`main.ts`, `preload.ts`), window behaviour, or the native
 folder picker:
 
 ```bash

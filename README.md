@@ -551,7 +551,7 @@ Authentication and authorship are related in the UI but distinct in Git:
 - The **SSH key** authenticates fetch, pull, push, tag push, and SSH clone operations.
 - `user.name` and `user.email` determine the author recorded in new commits.
 
-An SSH profile can carry both. When you switch to a profile whose identity differs from the repository, Multi-Git offers to update the repository-local Git identity. It also warns before committing with a mismatched identity or pushing with an account that conflicts with an Auto-Select Rule. Authentication and authorship are written together or not at all, so a repository cannot end up authenticating as one account and committing as another; a profile carrying no commit email says so on its row rather than letting that surface later in a commit.
+An SSH profile can carry both. When you switch a repository to a profile, its key and its commit identity are changed together. If the repository is already set up for another account, Multi-Git first shows the current setup and asks, and lets you keep a commit identity that was set for this repository. Declining that question changes neither. A custom SSH command you wrote yourself is never replaced; the question says so, and only the commit identity changes then. It also warns before committing with a mismatched identity or pushing with an account that conflicts with an Auto-Select Rule. A profile carrying no commit email says so on its row rather than letting that surface later in a commit.
 
 The **SSH Key** dropdown names two accounts. The first is the one this repository *should* use, derived from the owner of its remote and overridable, because the owner of an organisation repository or a fork is not an account anybody authenticates as. The second is the one the host actually greets when the selected key connects, learned from a verification and then remembered per key, so the warning is instant and needs no network. A push whose two accounts disagree is blocked with an override, force pushes included — a force push as the wrong account is the worst version of this mistake, not one to wave through.
 
@@ -911,7 +911,7 @@ npm start
 
 Then open `http://localhost:3000`. Desktop mode chooses a free local port automatically; browser mode uses `PORT` or port `3000`.
 
-> Packaged macOS and Linux builds are not published yet. The Electron source is designed to be portable, but those platforms still need packaging and workflow testing.
+> Running from source is for development. Every [release](https://github.com/AnthonyKopri/multi-git/releases/latest) has ready-made builds for Windows, macOS and Linux.
 
 ## Developer Commands
 
