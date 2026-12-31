@@ -18,7 +18,10 @@ for (const folder of [home, seed, destination, ...['.ssh', 'gh', 'Desktop', 'Doc
 const env = { ...process.env, HOME: home, USERPROFILE: home, GH_CONFIG_DIR: path.join(home, 'gh'),
   GH_TOKEN: '', GITHUB_TOKEN: '', GH_ENTERPRISE_TOKEN: '', GITHUB_ENTERPRISE_TOKEN: '',
   GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'), SSH_AUTH_SOCK: '',
-  GIT_TERMINAL_PROMPT: '0' };
+  GIT_TERMINAL_PROMPT: '0',
+  // An installed terminal edition of the same version would otherwise supply the backend and
+  // the page, and the run would test the last release instead of this checkout.
+  MULTI_GIT_TERMINAL_HOME: path.join(home, 'terminal') };
 delete env.ELECTRON_RUN_AS_NODE;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8', windowsHide: true });
 git(seed, 'init', '-b', 'main');
