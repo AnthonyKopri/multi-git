@@ -1,7 +1,7 @@
 // The conflict editor.
 import * as api from '../../api/endpoints';
 import { errorMessage, isStale } from '../../api/client';
-import { asTextArea } from '../../dom/elements';
+import { asButton, asTextArea } from '../../dom/elements';
 import type { Elements } from '../../dom/elements';
 import { setHidden } from '../../dom/create';
 import { showToast } from '../../ui/toast';
@@ -15,6 +15,30 @@ let refreshStatus: () => Promise<void> = async () => {};
 
 /** The file the editor is currently showing, for the external merge tool. */
 let openFilePath = '';
+
+/**
+ * Set once the open file's text is in the editor. Until then the editor holds a
+ * placeholder or an error, which must never be saved over the file.
+ */
+let loaded: { crlf: boolean } | null = null;
+
+function setLoaded(value: { crlf: boolean } | null): void {
+  loaded = value;
+  asTextArea(ui.conflictTextarea).readOnly = value === null;
+  for (const button of [
+    ui.btnConflictKeepOurs,
+    ui.btnConflictKeepTheirs,
+    ui.btnSaveConflictResolution
+  ]) {
+    asButton(button).disabled = value === null;
+  }
+}
+
+/** Whether most lines end in CRLF. A textarea only ever gives back LF. */
+function usesCrlf(text: string): boolean {
+  const crlf = text.split('\r\n').length - 1;
+  return crlf > 0 && crlf * 2 > text.split('\n').length - 1;
+}
 
 export function initConflicts(elements: Elements, onResolved: () => Promise<void>): void {
   ui = elements;
@@ -65,15 +89,20 @@ export async function openConflictResolver(filePath: string): Promise<void> {
 
   openFilePath = filePath;
   ui.conflictFilePathBadge.textContent = filePath;
+  setLoaded(null);
   textarea.value = 'Loading file content...';
   setHidden(ui.conflictModal, false);
   focusFirst(ui.conflictModal);
 
   try {
     const { rawContent } = await api.getConflictFile(filePath);
-    textarea.value = rawContent;
+    // Another file may have been opened while this one was being read.
+    if (openFilePath === filePath) {
+      textarea.value = rawContent;
+      setLoaded({ crlf: usesCrlf(rawContent) });
+    }
   } catch (error) {
-    if (!isStale(error)) {
+    if (!isStale(error) && openFilePath === filePath) {
       textarea.value = `Failed to load file contents: ${errorMessage(error)}`;
     }
   }
@@ -93,11 +122,13 @@ export function applyConflictChoice(choice: ConflictChoice): void {
 
 export async function saveConflictResolution(): Promise<void> {
   const filePath = ui.conflictFilePathBadge.textContent ?? '';
-  const resolvedContent = asTextArea(ui.conflictTextarea).value;
 
-  if (!filePath) {
+  if (!filePath || !loaded) {
     return;
   }
+
+  const edited = asTextArea(ui.conflictTextarea).value;
+  const resolvedContent = loaded.crlf ? edited.replace(/\r?\n/g, '\r\n') : edited;
 
   logToTerminal(`Saving conflict resolution for: ${filePath}...`);
 

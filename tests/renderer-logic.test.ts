@@ -124,6 +124,59 @@ describe('resolveConflictText', () => {
   it('leaves a file with no conflicts unchanged', () => {
     expect(resolveConflictText('plain text', 'ours')).toBe('plain text');
   });
+
+  // One branch deleted the lines, so git writes nothing on its side.
+  describe.each(['\n', '\r\n'])('with an empty side and %j line endings', (eol) => {
+    const second = ['<<<<<<< HEAD', 'ours 2', '=======', 'theirs 2', '>>>>>>> x', 'end', ''];
+    const emptyOurs = ['start', '<<<<<<< HEAD', '=======', 'theirs 1', '>>>>>>> x', 'between'];
+    const emptyTheirs = ['start', '<<<<<<< HEAD', 'ours 1', '=======', '>>>>>>> x', 'between'];
+
+    it('keeps the text between two conflicts', () => {
+      const text = [...emptyOurs, ...second].join(eol);
+      expect(resolveConflictText(text, 'ours')).toBe(
+        ['start', 'between', 'ours 2', 'end', ''].join(eol)
+      );
+      expect(resolveConflictText(text, 'theirs')).toBe(
+        ['start', 'theirs 1', 'between', 'theirs 2', 'end', ''].join(eol)
+      );
+    });
+
+    it('does so whichever side is empty', () => {
+      const text = [...emptyTheirs, ...second].join(eol);
+      expect(resolveConflictText(text, 'ours')).toBe(
+        ['start', 'ours 1', 'between', 'ours 2', 'end', ''].join(eol)
+      );
+      expect(resolveConflictText(text, 'theirs')).toBe(
+        ['start', 'between', 'theirs 2', 'end', ''].join(eol)
+      );
+    });
+  });
+
+  it('leaves out the common ancestor of a diff3 conflict', () => {
+    const diff3 = [
+      '<<<<<<< HEAD',
+      'ours',
+      '||||||| 1a2b3c4',
+      'base',
+      '=======',
+      'theirs',
+      '>>>>>>> x',
+      'after'
+    ].join('\n');
+
+    expect(resolveConflictText(diff3, 'ours')).toBe('ours\nafter');
+    expect(resolveConflictText(diff3, 'theirs')).toBe('theirs\nafter');
+  });
+
+  it('keeps longer rows of marker characters as text', () => {
+    const text = ['<<<<<<< HEAD', 'Title', '========', '=======', 'b', '>>>>>>> x'].join('\n');
+    expect(resolveConflictText(text, 'ours')).toBe('Title\n========');
+  });
+
+  it('leaves a group without its last marker as it is', () => {
+    const text = ['a', '<<<<<<< HEAD', 'b', '=======', 'c'].join('\n');
+    expect(resolveConflictText(text, 'ours')).toBe(text);
+  });
 });
 
 describe('hasConflictMarkers', () => {

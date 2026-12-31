@@ -20,6 +20,19 @@ or Security. Remove empty headings when preparing a release.
 
 ### Fixed
 
+- **"Use HEAD" and "Use Incoming" no longer lose text in the conflict window.**
+  When one branch had deleted the lines, its side of the conflict is empty. The
+  buttons then read on into the next conflict and removed everything in between,
+  and the result looked clean. Each conflict is now resolved on its own. With
+  `merge.conflictStyle` set to `diff3` or `zdiff3`, the common ancestor no longer
+  stays in the file as part of your side.
+- **The conflict window only saves a file it has loaded.** Pressing **Save & Mark
+  Resolved** while the file was loading, or after loading failed, wrote the
+  message on screen into your file and staged it. The buttons now wait for the
+  file. Opening another file quickly can no longer show the first one's text
+  under the second one's name.
+- **Saving a resolved conflict keeps Windows line endings.** Every line of the
+  file was changed to end in LF.
 - **Restore and Undo say that uncommitted changes are lost too.** With the branch
   still checked out, both are a hard reset, which also discards what you changed
   in tracked files and did not commit. The question only mentioned commits, and
