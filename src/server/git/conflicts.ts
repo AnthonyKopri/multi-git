@@ -2,7 +2,7 @@
 // so the editor can offer "keep ours" / "keep theirs" per group.
 import type { ConflictFileBlock } from '../../shared/git-types';
 
-type ParserState = 'normal' | 'ours' | 'theirs';
+type ParserState = 'normal' | 'ours' | 'base' | 'theirs';
 
 export function parseConflictBlocks(content: string): ConflictFileBlock[] {
   const blocks: ConflictFileBlock[] = [];
@@ -27,8 +27,14 @@ export function parseConflictBlocks(content: string): ConflictFileBlock[] {
       continue;
     }
 
-    if (line.startsWith('=======')) {
-      if (state === 'ours') {
+    // diff3 and zdiff3 put the common ancestor here. It is on neither side.
+    if (state === 'ours' && /^\|{7}(?:\s|$)/.test(line)) {
+      state = 'base';
+      continue;
+    }
+
+    if (state !== 'theirs' && line === '=======') {
+      if (state === 'ours' || state === 'base') {
         state = 'theirs';
         theirsLines = [];
       } else {
@@ -50,6 +56,10 @@ export function parseConflictBlocks(content: string): ConflictFileBlock[] {
       } else {
         normalLines.push(line);
       }
+      continue;
+    }
+
+    if (state === 'base') {
       continue;
     }
 

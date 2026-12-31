@@ -312,6 +312,23 @@ describe('parseConflictBlocks', () => {
     ]);
   });
 
+  it('keeps the common ancestor of a diff3 conflict out of both sides', () => {
+    const content = [
+      '<<<<<<< HEAD',
+      'Title',
+      '========',
+      '||||||| 1a2b3c4',
+      'base',
+      '=======',
+      'theirs',
+      '>>>>>>> x'
+    ].join('\n');
+
+    expect(parseConflictBlocks(content)).toEqual([
+      { type: 'conflict', ours: 'Title\n========', theirs: 'theirs', info: 'x' }
+    ]);
+  });
+
   it('returns a single normal block for a file with no conflicts', () => {
     expect(parseConflictBlocks('just\ntext')).toEqual([{ type: 'normal', text: 'just\ntext' }]);
   });

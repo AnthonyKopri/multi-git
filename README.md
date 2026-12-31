@@ -442,8 +442,8 @@ Merge, rebase, cherry-pick, and revert can all enter the conflict workflow.
 
 1. Open a conflicted file from **Unstaged Changes** or click **Resolve**.
 2. Review the parsed conflict blocks in the editor.
-3. Choose **Keep Ours**, **Keep Theirs**, or edit the combined result manually.
-4. Click **Save & Resolve** to write and stage the file.
+3. Choose **Use HEAD (Ours)**, **Use Incoming (Theirs)**, or edit the combined result manually.
+4. Click **Save & Mark Resolved** to write and stage the file.
 5. Repeat until no conflicts remain.
 6. Click **Continue** in the conflict banner, or **Abort** to abandon a merge/rebase.
 
