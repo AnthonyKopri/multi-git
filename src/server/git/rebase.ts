@@ -16,6 +16,7 @@ import path from 'node:path';
 
 import { commitish } from './args';
 import { GitError, runGitCommand, tryGitCommand } from './run';
+import { unquoteGitPath } from './status';
 import { writeJsonAtomic } from '../fs/atomic';
 import { createEditorBridge, removeEditorBridge, acceptEditorEnv, bridgeEnv } from './rebase-bridge';
 import type { EditorBridge } from './rebase-bridge';
@@ -343,7 +344,7 @@ async function conflictedFiles(repoPath: string): Promise<string[]> {
   const result = await tryGitCommand(repoPath, ['diff', '--name-only', '--diff-filter=U']);
   return (result?.stdout ?? '')
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => unquoteGitPath(line))
     .filter(Boolean);
 }
 

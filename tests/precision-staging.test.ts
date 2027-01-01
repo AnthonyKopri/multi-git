@@ -453,6 +453,45 @@ describe('content git is fussy about', () => {
     expect(stagedContent(repo, 'nonl.txt')).toBe('first\nlast changed');
   });
 
+  it('stages a line added below a last line that has no newline', async () => {
+    const repo = createRepoWithHistory();
+    writeFile(repo, 'nonl.txt', 'first\nlast');
+    git(repo, 'add', 'nonl.txt');
+    git(repo, 'commit', '-m', 'feat: no trailing newline');
+    writeFile(repo, 'nonl.txt', 'first\nlast\nadded');
+
+    const diff = await readDiff(repo, 'nonl.txt');
+    const added = diff.hunks[0]?.lines.find((line) => line.content === 'added');
+
+    await api(repo)
+      .post('/api/git/diff/apply-selection')
+      .send({ action: 'stage', filePath: 'nonl.txt', lineIds: [added?.id] })
+      .expect(200);
+
+    // "last" gains a newline because something follows it now.
+    expect(stagedContent(repo, 'nonl.txt')).toBe('first\nlast\nadded');
+    expect(workingContent(repo, 'nonl.txt')).toBe('first\nlast\nadded');
+  });
+
+  it('acts on the right file when diff.noprefix is set', async () => {
+    const repo = createRepoWithHistory();
+    writeFile(repo, 'sub/same.txt', 'one\ntwo\n');
+    writeFile(repo, 'same.txt', 'one\ntwo\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-m', 'feat: one name in two folders');
+    git(repo, 'config', 'diff.noprefix', 'true');
+    writeFile(repo, 'sub/same.txt', 'one\nTWO\n');
+
+    const diff = await readDiff(repo, 'sub/same.txt');
+    await api(repo)
+      .post('/api/git/diff/apply-selection')
+      .send({ action: 'stage', filePath: 'sub/same.txt', hunkIds: [diff.hunks[0]?.id] })
+      .expect(200);
+
+    expect(stagedContent(repo, 'sub/same.txt')).toBe('one\nTWO\n');
+    expect(stagedContent(repo, 'same.txt')).toBe('one\ntwo\n');
+  });
+
   it('handles a path with a space and a non-ASCII name', async () => {
     const repo = createRepoWithHistory();
     const name = 'docs/café notes.txt';

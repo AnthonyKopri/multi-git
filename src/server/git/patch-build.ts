@@ -176,8 +176,15 @@ interface EmittedEntry {
  * Dropping the marker from a line that is no longer at either end is what
  * keeps a partial selection from producing a patch that claims one line is
  * simultaneously the end of the file and followed by another.
+ *
+ * A context line can end up last on one side only: take just the line added
+ * below an unterminated last line, and that line stays the end of the old file
+ * but not of the new one. One context line cannot say both, so it is written
+ * the way git writes it, as a deletion without the newline and an addition with
+ * it. The unterminated line has to gain its newline for anything to follow it.
  */
-function placeNoNewlineMarkers(entries: EmittedEntry[]): void {
+function placeNoNewlineMarkers(entries: EmittedEntry[]): EmittedEntry[] {
+  const placed: EmittedEntry[] = [];
   let laterOldSide = false;
   let laterNewSide = false;
 
@@ -186,14 +193,23 @@ function placeNoNewlineMarkers(entries: EmittedEntry[]): void {
     const onOldSide = entry.prefix !== '+';
     const onNewSide = entry.prefix !== '-';
 
-    if (entry.noNewline) {
-      entry.noNewline =
-        (!onOldSide || !laterOldSide) && (!onNewSide || !laterNewSide);
+    if (entry.noNewline && onOldSide && onNewSide && laterOldSide !== laterNewSide) {
+      // Built back to front, so the addition goes in first.
+      placed.push({ ...entry, prefix: '+', noNewline: !laterNewSide });
+      placed.push({ ...entry, prefix: '-', noNewline: !laterOldSide });
+    } else {
+      placed.push({
+        ...entry,
+        noNewline:
+          entry.noNewline && (!onOldSide || !laterOldSide) && (!onNewSide || !laterNewSide)
+      });
     }
 
     laterOldSide ||= onOldSide;
     laterNewSide ||= onNewSide;
   }
+
+  return placed.reverse();
 }
 
 /** The `---`/`+++` line the patch produces, as opposed to the one it consumes. */
@@ -338,17 +354,19 @@ export function buildSelectedPatch(
     throw new PatchSelectionError('Select at least one changed line.');
   }
 
-  placeNoNewlineMarkers(entries);
+  // Only the file's last line can carry the marker, so a split adds its entry
+  // after the last header and leaves every `at` above it correct.
+  const placed = placeNoNewlineMarkers(entries);
 
   const body: string[] = [];
   let nextHeader = 0;
 
-  for (let index = 0; index <= entries.length; index += 1) {
+  for (let index = 0; index <= placed.length; index += 1) {
     while (nextHeader < headers.length && (headers[nextHeader] as { at: number }).at === index) {
       body.push((headers[nextHeader] as { text: string }).text);
       nextHeader += 1;
     }
-    const entry = entries[index];
+    const entry = placed[index];
     if (entry) {
       body.push(entry.prefix + entry.content);
       if (entry.noNewline) {
@@ -357,7 +375,7 @@ export function buildSelectedPatch(
     }
   }
 
-  const producedLineCount = entries.filter((entry) =>
+  const producedLineCount = placed.filter((entry) =>
     reverse ? entry.prefix !== '+' : entry.prefix !== '-'
   ).length;
 

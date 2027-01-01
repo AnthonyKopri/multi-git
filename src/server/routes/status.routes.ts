@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { runGitCommand, tryGitCommand } from '../git/run';
 import { readStatus } from '../git/read-status';
+import { unquoteGitPath } from '../git/status';
 import { requireRepoPath } from '../middleware/repo-path';
 import type { Commit } from '../../shared/git-types';
 
@@ -79,7 +80,7 @@ statusRouter.get(
     ]);
 
     const toList = (output: string): string[] =>
-      output.split('\n').map((entry) => entry.trim()).filter(Boolean);
+      output.split('\n').map((entry) => unquoteGitPath(entry)).filter(Boolean);
 
     res.json({
       success: true,

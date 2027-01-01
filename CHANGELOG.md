@@ -20,6 +20,24 @@ or Security. Remove empty headings when preparing a release.
 
 ### Fixed
 
+- **Files with accents, emoji or non-Latin letters in their name work.** Git
+  prints such a name as codes unless `core.quotePath` is turned off, and the app
+  used the codes as the name: `café.txt` was listed as `caf\303\251.txt` and
+  could not be staged, compared or discarded by itself. Names are now decoded in
+  every file list. Staging some lines of a new file with such a name no longer
+  adds a file with a garbled name instead.
+- **Safety Net keeps a copy of those files too.** "Discard all" could not find
+  them by the coded name, so it discarded them without a copy to bring back.
+- **Deleted comments show up in the diff.** A removed line that starts with
+  `-- `, which is how SQL, Lua and Haskell write a comment, was taken for part of
+  the diff's header and left out, and the line numbers below it were wrong. The
+  same went for an added line that starts with `++ `. The empty extra line at the
+  end of a diff is gone.
+- **Staging single lines works in two more cases:** a line added below a last
+  line that has no newline, and any file when `diff.noprefix` is set. Git refused
+  both.
+- **A renamed file is listed correctly when both names contain a space.** The new
+  name started with a stray quote, so the file could not be unstaged.
 - **"Use HEAD" and "Use Incoming" no longer lose text in the conflict window.**
   When one branch had deleted the lines, its side of the conflict is empty. The
   buttons then read on into the next conflict and removed everything in between,

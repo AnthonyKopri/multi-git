@@ -15,6 +15,7 @@ import path from 'node:path';
 import { runGitCommand, tryGitCommand, GitError } from './run';
 import { bytesToTransport, transportToDisplay } from './encoding';
 import { commitish, pathArgs } from './args';
+import { unquoteGitPath } from './status';
 import type {
   AmState,
   ApplyPatchOutcome,
@@ -79,23 +80,36 @@ function buildArgs(request: PatchRequest): string[] {
   return ['diff', ...range, ...paths];
 }
 
-/** Paths a patch touches, read from its own headers. */
-export function pathsInPatch(patchText: string): string[] {
+/** `diff --git a/x b/y`. Git quotes either side on its own when its name needs it. */
+const GIT_HEADER =
+  /^diff --git (?:("a\/(?:[^"\\]|\\.)*")|a\/(.+?)) (?:("b\/(?:[^"\\]|\\.)*")|b\/(.+))$/;
+
+/**
+ * Paths a patch touches, read from its own headers.
+ *
+ * `encoding` says how the text was decoded: 'latin1' for a patch in the byte
+ * transport of ./encoding.ts, which the paths are then in too.
+ */
+export function pathsInPatch(patchText: string, encoding: 'utf8' | 'latin1' = 'utf8'): string[] {
   const paths = new Set<string>();
+  // The prefix is inside the quotes, so they come off first.
+  const unquoted = (quoted: string): string => unquoteGitPath(quoted, encoding).slice(2);
 
   for (const line of patchText.split(/\r?\n/)) {
     // `diff --git a/x b/y` is the authoritative header; `+++ b/x` covers the
     // plain `diff -u` output that has no git header at all.
-    const gitHeader = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+    const gitHeader = line.match(GIT_HEADER);
     if (gitHeader) {
-      paths.add(gitHeader[1] as string);
-      paths.add(gitHeader[2] as string);
+      const [, quotedOld, plainOld, quotedNew, plainNew] = gitHeader;
+      paths.add(quotedOld === undefined ? (plainOld as string) : unquoted(quotedOld));
+      paths.add(quotedNew === undefined ? (plainNew as string) : unquoted(quotedNew));
       continue;
     }
 
-    const plusHeader = line.match(/^\+\+\+ (?:b\/)?(.+?)(?:\t.*)?$/);
-    if (plusHeader && plusHeader[1] !== '/dev/null') {
-      paths.add(plusHeader[1] as string);
+    const plusHeader = line.match(/^\+\+\+ (.+?)(?:\t.*)?$/)?.[1];
+    if (plusHeader !== undefined && plusHeader !== '/dev/null') {
+      const named = plusHeader.startsWith('"') ? unquoteGitPath(plusHeader, encoding) : plusHeader;
+      paths.add(named.startsWith('b/') ? named.slice(2) : named);
     }
   }
 
@@ -122,7 +136,7 @@ export async function createPatch(
       // written or applied.
       text: transportToDisplay(transport),
       byteLength: bytes.length,
-      paths: pathsInPatch(transport),
+      paths: pathsInPatch(transport, 'latin1').map(transportToDisplay),
       // Two different shapes for the same fact. `format-patch` embeds the
       // object as a "GIT binary patch" block; a plain `diff` only says the
       // files differ and carries no content at all — which matters more, since
@@ -210,7 +224,7 @@ async function conflictedPaths(repoPath: string): Promise<string[]> {
 
   return (result?.stdout ?? '')
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line) => unquoteGitPath(line))
     .filter((line) => line !== '');
 }
 

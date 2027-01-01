@@ -1,46 +1,33 @@
 // Parser for unified `git diff` / `git show` output.
 import type { DiffLine } from '../../shared/git-types';
 
-// Metadata lines that appear between "diff --git" and the first hunk. None of
-// them carry content, and none advance the line counters.
-const METADATA_PREFIXES = [
-  'diff --git',
-  'index ',
-  '--- ',
-  '+++ ',
-  'new file mode',
-  'deleted file mode',
-  'old mode',
-  'new mode',
-  'similarity index',
-  'dissimilarity index',
-  'rename from',
-  'rename to',
-  'copy from',
-  'copy to',
-  'Binary files'
-];
-
-function isMetadataLine(line: string): boolean {
-  return METADATA_PREFIXES.some((prefix) => line.startsWith(prefix));
-}
-
 export function parseGitDiffText(diffText: string): DiffLine[] {
   const result: DiffLine[] = [];
   let oldLineNum = 0;
   let newLineNum = 0;
   let inDiff = false;
+  let inHunk = false;
 
-  for (const line of diffText.split('\n')) {
+  const lines = diffText.split('\n');
+  // Git ends its last line with a newline, which leaves one empty element. It
+  // is not a line of the file.
+  if (lines.at(-1) === '') {
+    lines.pop();
+  }
+
+  for (const line of lines) {
     // Everything before the first "diff --git" is commit metadata.
-    if (!inDiff) {
-      if (line.startsWith('diff --git')) {
-        inDiff = true;
-      }
+    if (line.startsWith('diff --git')) {
+      inDiff = true;
+      inHunk = false;
       continue;
     }
 
-    if (isMetadataLine(line)) {
+    // Up to a file's first hunk there are only header lines: the index, the
+    // modes, "--- a/x", "+++ b/x". They are told apart by where they stand, not
+    // by how they start: inside a hunk, "--- note" is a deleted "-- note", which
+    // is how SQL, Lua and Haskell write a comment.
+    if (!inDiff || (!inHunk && !line.startsWith('@@'))) {
       continue;
     }
 
@@ -54,6 +41,7 @@ export function parseGitDiffText(diffText: string): DiffLine[] {
     if (line.startsWith('@@')) {
       const match = line.match(/@@ -(\d+),?\d* \+(\d+),?\d* @@/);
       if (match?.[1] && match[2]) {
+        inHunk = true;
         oldLineNum = Number.parseInt(match[1], 10);
         newLineNum = Number.parseInt(match[2], 10);
         result.push({ type: 'hunk', content: line, oldLine: null, newLine: null });

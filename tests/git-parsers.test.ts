@@ -26,6 +26,12 @@ describe('unquoteGitPath', () => {
     expect(unquoteGitPath('"back\\\\slash.txt"')).toBe('back\\slash.txt');
   });
 
+  it('decodes escaped bytes as UTF-8, and an escaped backslash as a backslash', () => {
+    expect(unquoteGitPath('"caf\\303\\251.txt"')).toBe('café.txt');
+    expect(unquoteGitPath('"\\360\\237\\216\\211 \\"x\\".txt"')).toBe('🎉 "x".txt');
+    expect(unquoteGitPath('"back\\\\303.txt"')).toBe('back\\303.txt');
+  });
+
   it('does not unwrap a path that merely contains a quote', () => {
     expect(unquoteGitPath('a"b.txt')).toBe('a"b.txt');
   });
@@ -120,9 +126,24 @@ describe('parsePorcelainStatus', () => {
   it('decodes quoted paths with non-ASCII names', () => {
     const status = parsePorcelainStatus('## main\n M "caf\\303\\251.txt"');
 
-    // Git quotes non-ASCII bytes as octal escapes, which this parser leaves
-    // intact rather than mis-decoding as C escapes.
-    expect(status.unstaged[0]?.path).toContain('caf');
+    // Git quotes non-ASCII bytes as octal escapes. This is the name the app
+    // hands back to git, so it has to be the file's own.
+    expect(status.unstaged[0]?.path).toBe('café.txt');
+  });
+
+  it('splits a rename before taking the quotes off its two names', () => {
+    const renames = [
+      ['"old name.txt" -> "new name.txt"', 'old name.txt', 'new name.txt'],
+      ['plain.txt -> "new name.txt"', 'plain.txt', 'new name.txt'],
+      ['"a -> b.txt" -> c.txt', 'a -> b.txt', 'c.txt'],
+      ['"caf\\303\\251.txt" -> "\\346\\227\\245.txt"', 'café.txt', '日.txt']
+    ];
+
+    for (const [entry, origPath, path] of renames) {
+      expect(parsePorcelainStatus(`## main\nR  ${entry}`).staged).toEqual([
+        { path, status: 'R', origPath }
+      ]);
+    }
   });
 
   it('ignores truncated lines instead of producing junk entries', () => {
@@ -182,6 +203,31 @@ describe('parseGitDiffText', () => {
       'hunk',
       'deletion',
       'addition'
+    ]);
+  });
+
+  it('keeps changed lines that look like file headers', () => {
+    const sql = [
+      'diff --git a/q.sql b/q.sql',
+      'index 1234567..89abcde 100644',
+      '--- a/q.sql',
+      '+++ b/q.sql',
+      '@@ -1,3 +1,3 @@',
+      '--- an old comment',
+      '-SELECT 1;',
+      '+++ counter;',
+      '+SELECT 2;',
+      ' -- kept',
+      ''
+    ].join('\n');
+
+    expect(parseGitDiffText(sql)).toEqual([
+      { type: 'hunk', content: '@@ -1,3 +1,3 @@', oldLine: null, newLine: null },
+      { type: 'deletion', content: '-- an old comment', oldLine: 1, newLine: null },
+      { type: 'deletion', content: 'SELECT 1;', oldLine: 2, newLine: null },
+      { type: 'addition', content: '++ counter;', oldLine: null, newLine: 1 },
+      { type: 'addition', content: 'SELECT 2;', oldLine: null, newLine: 2 },
+      { type: 'normal', content: '-- kept', oldLine: 3, newLine: 3 }
     ]);
   });
 

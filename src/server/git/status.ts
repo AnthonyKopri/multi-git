@@ -10,30 +10,56 @@ import type {
 const ESCAPE_REPLACEMENTS: Record<string, string> = {
   '\\': '\\',
   '"': '"',
-  t: '\t',
+  a: '\x07',
+  b: '\b',
+  f: '\f',
   n: '\n',
-  r: '\r'
+  r: '\r',
+  t: '\t',
+  v: '\v'
 };
+
+/** A run of octal-escaped bytes, or one escaped character. */
+const PATH_ESCAPE = /((?:\\[0-3][0-7]{2})+)|\\(.)/g;
 
 /**
  * Git quotes paths containing special characters and escapes the contents:
  * `"path \"x\".txt"`. Unquoted paths are returned trimmed.
+ *
+ * With `core.quotePath` on, which is git's default, every byte outside ASCII is
+ * escaped too: `café.txt` is printed as `"caf\303\251.txt"`. Those are bytes
+ * rather than characters, so a run of them is decoded as a whole. Left alone,
+ * the escaped text was used as the file's name, and git knows no such file.
+ *
+ * `encoding` is what the bytes become. Pass 'latin1' for text that is in the
+ * byte transport of ./encoding.ts.
  */
-export function unquoteGitPath(rawPath: string): string {
+export function unquoteGitPath(rawPath: string, encoding: 'utf8' | 'latin1' = 'utf8'): string {
   const trimmed = rawPath.trim();
 
   if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
     return trimmed
       .slice(1, -1)
-      .replace(/\\([\\"tnr])/g, (match, character: string) =>
-        Object.prototype.hasOwnProperty.call(ESCAPE_REPLACEMENTS, character)
-          ? (ESCAPE_REPLACEMENTS[character] as string)
-          : match
-      );
+      .replace(PATH_ESCAPE, (match, octal: string | undefined, character: string) => {
+        if (octal !== undefined) {
+          const bytes = octal.slice(1).split('\\').map((digits) => Number.parseInt(digits, 8));
+          return Buffer.from(bytes).toString(encoding);
+        }
+        return ESCAPE_REPLACEMENTS[character] ?? match;
+      });
   }
 
   return trimmed;
 }
+
+/**
+ * `old -> new`, where either side may be quoted.
+ *
+ * Git quotes a side that contains a space, so the split has to happen before
+ * the quotes come off: unquoting `"a b" -> "c d"` as one path takes the first
+ * quote of one name and the last quote of the other.
+ */
+const RENAME_ENTRY = /^("(?:[^"\\]|\\.)*"|.*?) -> (.+)$/;
 
 interface BranchHeader {
   branch: string;
@@ -134,15 +160,16 @@ export function parsePorcelainStatus(stdout: string): PorcelainStatus {
     const indexStatus = line[0] as StatusCode;
     const workTreeStatus = line[1] as StatusCode;
 
-    let filePath = unquoteGitPath(line.substring(3));
+    const entry = line.substring(3);
+    let filePath = unquoteGitPath(entry);
     let origPath: string | null = null;
 
     // Renames and copies are reported as "old -> new"; the new path is the
     // one the user acts on.
-    if ((indexStatus === 'R' || indexStatus === 'C') && filePath.includes(' -> ')) {
-      const [from, to] = filePath.split(' -> ');
-      origPath = unquoteGitPath(from ?? '');
-      filePath = unquoteGitPath(to ?? '');
+    const rename = indexStatus === 'R' || indexStatus === 'C' ? entry.match(RENAME_ENTRY) : null;
+    if (rename) {
+      origPath = unquoteGitPath(rename[1] as string);
+      filePath = unquoteGitPath(rename[2] as string);
     }
 
     if (isConflictPair(indexStatus, workTreeStatus)) {
