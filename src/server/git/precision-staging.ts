@@ -73,6 +73,10 @@ function diffArgs(
     '--no-color',
     '--no-ext-diff',
     '--no-textconv',
+    // `diff.noprefix` leaves these out, and `git apply` then takes the first
+    // folder of the path for the prefix it expects.
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
     `-U${CONTEXT_LINES}`
   ];
 
@@ -112,7 +116,11 @@ function looksBinary(contents: Buffer): boolean {
  */
 function synthesiseAddedFileDiff(fullPath: string, relativePath: string): DiffFile {
   const contents = fs.readFileSync(fullPath);
-  const quoted = quoteGitPath(relativePath);
+  // In the byte transport like the contents, because the patch is written out
+  // from it: a name left as text would reach git with the wrong bytes, and git
+  // would stage a file of that other name.
+  const transportPath = bytesToTransport(Buffer.from(relativePath, 'utf8'));
+  const quoted = quoteGitPath(transportPath);
   const executable = (fs.statSync(fullPath).mode & 0o111) !== 0;
 
   const headerLines = [
@@ -125,7 +133,7 @@ function synthesiseAddedFileDiff(fullPath: string, relativePath: string): DiffFi
   if (looksBinary(contents)) {
     return {
       oldPath: null,
-      newPath: relativePath,
+      newPath: transportPath,
       status: 'added',
       additions: 0,
       deletions: 0,
@@ -159,7 +167,7 @@ function synthesiseAddedFileDiff(fullPath: string, relativePath: string): DiffFi
 
   return {
     oldPath: null,
-    newPath: relativePath,
+    newPath: transportPath,
     status: 'added',
     additions: lines.length,
     deletions: 0,

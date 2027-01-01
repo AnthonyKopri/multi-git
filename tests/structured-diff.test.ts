@@ -656,14 +656,16 @@ describe('the no-newline marker in a reduced patch', () => {
     expect(patch.text.match(/\\ No newline at end of file/g)).toHaveLength(2);
   });
 
-  it('drops the marker from a line that is no longer at either end', () => {
-    // Forward with only the addition selected demotes "-last" to context, and
-    // a context line followed by another line is not the end of anything.
+  it('splits a line that is the end of the old file but not of the new one', () => {
+    // Forward with only the addition selected demotes "-last" to context. It
+    // still ends the old file without a newline, and git refuses a patch that
+    // does not say so, but in the new file another line follows it.
     const addition = TAIL.hunks[0]?.lines.find((line) => line.kind === 'addition');
     const patch = buildSelectedPatch(TAIL, { lineIds: [addition?.id as string] }, false);
 
-    expect(patch.text).toContain(' last\n+last changed\n\\ No newline at end of file\n');
-    expect(patch.text.match(/\\ No newline at end of file/g)).toHaveLength(1);
+    expect(patch.text).toContain(
+      '@@ -1,2 +1,3 @@\n first\n-last\n\\ No newline at end of file\n+last\n+last changed\n\\ No newline at end of file\n'
+    );
   });
 
   it('keeps a marker that is last on its own side but not last overall', () => {
