@@ -20,6 +20,20 @@ or Security. Remove empty headings when preparing a release.
 
 ### Fixed
 
+- **You can see the new files in a stash.** The app stashes files Git does not
+  track yet, but **See what this stash holds** left them out, so a stash of only
+  new files looked empty. They are now listed, and filtering stashes by path
+  finds them. This needs Git 2.32 or later.
+- **A partial stash that fails leaves your staged changes alone.** When Git
+  refused to make the stash, for example because no name and email are set, what
+  you had staged was replaced by the lines you chose to stash.
+- **Bisect counts only the commits it still has to check.** The number of steps
+  and commits left was worked out from the whole history, so it was far too high
+  in a long one.
+- **Commit search looks for the text you type.** Brackets and dots were read as a
+  pattern, so `[WIP]` matched nearly every commit. This applies to the author
+  field too. When the text is also the start of a commit hash, **Load more** no
+  longer skips one match or repeats another.
 - **Files with accents, emoji or non-Latin letters in their name work.** Git
   prints such a name as codes unless `core.quotePath` is turned off, and the app
   used the codes as the name: `café.txt` was listed as `caf\303\251.txt` and

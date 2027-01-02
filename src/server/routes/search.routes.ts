@@ -127,13 +127,17 @@ searchRouter.get(
       args.push('--all');
     }
 
+    if (term !== null || author !== null) {
+      // What anyone typing into a search box expects: case does not matter, and
+      // `[WIP]` is that text rather than a pattern for a W, an I or a P.
+      args.push('--regexp-ignore-case', '--fixed-strings');
+    }
     if (term !== null) {
-      // --grep covers the subject and the body; -i makes it case-insensitive,
-      // which is what anyone typing into a search box expects.
-      args.push(`--grep=${term}`, '--regexp-ignore-case');
+      // --grep covers the subject and the body.
+      args.push(`--grep=${term}`);
     }
     if (author !== null) {
-      args.push(`--author=${author}`, '--regexp-ignore-case');
+      args.push(`--author=${author}`);
     }
     if (since !== null) {
       args.push(`--since=${since}`);
@@ -150,9 +154,15 @@ searchRouter.get(
     const found = parseCommits(result?.stdout ?? '');
 
     // A term that looks like an object name is probably one. Resolving it
-    // directly finds the commit whose message never mentions its own hash.
+    // directly finds the commit whose message never mentions its own hash. It
+    // goes on the first page only, or every further page would repeat it.
     let byHash: Commit[] = [];
-    if (term !== null && HEX_PREFIX.test(term) && !found.some((commit) => commit.hash.startsWith(term))) {
+    if (
+      skip === 0 &&
+      term !== null &&
+      HEX_PREFIX.test(term) &&
+      !found.some((commit) => commit.hash.startsWith(term.toLowerCase()))
+    ) {
       const direct = await tryGitCommand(repoPath, [
         'log',
         '-1',
@@ -162,12 +172,15 @@ searchRouter.get(
       byHash = parseCommits(direct?.stdout ?? '');
     }
 
-    const page = [...byHash, ...found].slice(0, limit);
+    // The commit found by its hash is not one git counts when it skips, so the
+    // next page starts after the others alone.
+    const matches = found.slice(0, limit);
 
     res.json({
       success: true,
-      commits: page,
+      commits: [...byHash, ...matches],
       hasMore: found.length > limit,
+      nextSkip: skip + matches.length,
       skip,
       limit
     });

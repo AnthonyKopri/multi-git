@@ -16,6 +16,7 @@ let onOpenCommit: (hash: string) => void = () => {};
 /** Where the next page starts, and what it is a page of. */
 let lastSearch: api.CommitSearchInput = {};
 let nextSkip = 0;
+let shownCount = 0;
 
 const PAGE_SIZE = 50;
 
@@ -106,12 +107,13 @@ async function runSearch(append: boolean): Promise<void> {
       renderInto(ui.searchResults, rows, 'Nothing matched those filters');
     }
 
-    nextSkip = (filters.skip ?? 0) + result.commits.length;
+    nextSkip = result.nextSkip;
+    shownCount = (append ? shownCount : 0) + result.commits.length;
     setHidden(ui.btnSearchMore, !result.hasMore);
 
     ui.searchSummary.textContent = result.hasMore
-      ? `Showing the first ${nextSkip} matches.`
-      : `${nextSkip} ${nextSkip === 1 ? 'match' : 'matches'}.`;
+      ? `Showing the first ${shownCount} matches.`
+      : `${shownCount} ${shownCount === 1 ? 'match' : 'matches'}.`;
   } catch (error) {
     if (!isStale(error)) {
       ui.searchSummary.textContent = errorMessage(error, 'The search failed.');
