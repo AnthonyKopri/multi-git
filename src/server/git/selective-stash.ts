@@ -160,44 +160,51 @@ async function stashSelection(
   const originalIndex = (await runGitCommand(repoPath, ['write-tree'])).stdout.trim();
   const head = (await runGitCommand(repoPath, ['rev-parse', 'HEAD'])).stdout.trim();
 
-  let selectedTree: string;
   try {
     await runGitCommand(repoPath, ['read-tree', 'HEAD']);
     await runGitCommand(repoPath, ['apply', '--cached', '--whitespace=nowarn'], null, {
       input: transportToBytes(forward)
     });
-    selectedTree = (await runGitCommand(repoPath, ['write-tree'])).stdout.trim();
+    const selectedTree = (await runGitCommand(repoPath, ['write-tree'])).stdout.trim();
+
+    // A stash is a commit whose first parent is HEAD and whose second parent
+    // holds the index at the time. Building both by hand is what lets the
+    // worktree commit hold a subset rather than everything.
+    const indexCommit = (
+      await runGitCommand(repoPath, [
+        'commit-tree',
+        originalIndex,
+        '-p',
+        head,
+        '-m',
+        `index on ${branch}`
+      ])
+    ).stdout.trim();
+
+    const stashCommit = (
+      await runGitCommand(repoPath, [
+        'commit-tree',
+        selectedTree,
+        '-p',
+        head,
+        '-p',
+        indexCommit,
+        '-m',
+        subject
+      ])
+    ).stdout.trim();
+
+    await runGitCommand(repoPath, ['stash', 'store', '-m', subject, stashCommit]);
   } catch (error) {
     // Nothing has been published yet, so putting the index back leaves the
-    // repository exactly as it was found.
+    // repository exactly as it was found. The commits can fail too: git refuses
+    // to make one while no name and email are set.
     await tryGitCommand(repoPath, ['read-tree', originalIndex]);
     throw error;
   }
 
-  // A stash is a commit whose first parent is HEAD and whose second parent
-  // holds the index at the time. Building both by hand is what lets the
-  // worktree commit hold a subset rather than everything.
-  const indexCommit = (
-    await runGitCommand(repoPath, ['commit-tree', originalIndex, '-p', head, '-m', `index on ${branch}`])
-  ).stdout.trim();
-
-  const stashCommit = (
-    await runGitCommand(repoPath, [
-      'commit-tree',
-      selectedTree,
-      '-p',
-      head,
-      '-p',
-      indexCommit,
-      '-m',
-      subject
-    ])
-  ).stdout.trim();
-
   // Past this line the work exists in the object store and on refs/stash, so
   // any later failure is untidiness rather than loss.
-  await runGitCommand(repoPath, ['stash', 'store', '-m', subject, stashCommit]);
-
   await runGitCommand(repoPath, ['read-tree', originalIndex]);
   const removal = await runGitCommand(repoPath, ['apply', '--reverse', '--whitespace=nowarn'], null, {
     input: transportToBytes(reverse)
