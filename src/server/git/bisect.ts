@@ -70,8 +70,9 @@ export async function readSession(repoPath: string): Promise<BisectSession> {
 
   // `--bisect-vars` is the machine-readable form: shell assignments giving the
   // remaining count and the step estimate. The human `bisect view` output is
-  // not parseable and not stable.
-  const vars = await tryGitCommand(repoPath, ['rev-list', '--bisect-vars', 'HEAD']);
+  // not parseable and not stable. `--bisect` limits it to the commits between
+  // the known good and bad ones; without it the whole history is counted.
+  const vars = await tryGitCommand(repoPath, ['rev-list', '--bisect', '--bisect-vars']);
   const remaining = readVar(vars?.stdout ?? '', 'bisect_nr');
   const steps = readVar(vars?.stdout ?? '', 'bisect_steps');
 
