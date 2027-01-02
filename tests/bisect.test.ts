@@ -90,6 +90,23 @@ describe('the session', () => {
     expect(response.body.session.stepsRemaining).toBeGreaterThanOrEqual(0);
   });
 
+  it('counts the commits between good and bad, not the whole history', async () => {
+    const { repo, bad } = repoWithABreak();
+    const good = git(repo, 'rev-parse', 'HEAD~2').trim();
+
+    // Two commits are left to tell apart, so judging this one settles it.
+    const response = await api(repo)
+      .post('/api/bisect/start')
+      .send({ goodRef: good, badRef: bad })
+      .expect(200);
+
+    expect(response.body.session).toMatchObject({
+      state: 'active',
+      remaining: 0,
+      stepsRemaining: 0
+    });
+  });
+
   it('refuses to start a second one over the first', async () => {
     const { repo, good, bad } = repoWithABreak();
     await api(repo).post('/api/bisect/start').send({ goodRef: good, badRef: bad }).expect(200);
