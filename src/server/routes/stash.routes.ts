@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { refArg } from '../git/args';
 import { withRepoLock } from '../git/lock';
 import { runGitCommand, tryGitCommand } from '../git/run';
+import type { GitCommandOptions, GitResult } from '../git/run';
 import { unquoteGitPath } from '../git/status';
 import { parseStructuredDiff } from '../git/structured-diff';
 import { bytesToTransport, toDisplayDiffFiles } from '../git/encoding';
@@ -22,6 +23,31 @@ function stashRef(value: unknown): string {
     throw new HttpError('A valid stash reference (stash@{n}) is required', 400);
   }
   return value;
+}
+
+/**
+ * `git stash show`, with the new files the stash holds.
+ *
+ * Git leaves those out unless asked, and the app stashes them by default. Git
+ * before 2.32 cannot show them and refuses the option, so it is asked again
+ * without it.
+ */
+async function showStash(
+  repoPath: string,
+  args: readonly string[],
+  ref: string,
+  options: GitCommandOptions = {}
+): Promise<GitResult> {
+  try {
+    return await runGitCommand(
+      repoPath,
+      ['stash', 'show', '--include-untracked', ...args, ref],
+      null,
+      options
+    );
+  } catch {
+    return runGitCommand(repoPath, ['stash', 'show', ...args, ref], null, options);
+  }
 }
 
 function stringList(value: unknown, label: string): string[] | undefined {
@@ -135,13 +161,9 @@ stashRouter.get(
     const matches: ((typeof all)[number] & { matchedFiles: string[] })[] = [];
 
     for (const stash of all) {
-      const files = await tryGitCommand(repoPath, [
-        'stash',
-        'show',
-        '--name-only',
-        '--format=',
-        stash.ref
-      ]);
+      const files = await showStash(repoPath, ['--name-only', '--format='], stash.ref).catch(
+        () => null
+      );
 
       const matchedFiles = (files?.stdout ?? '')
         .split('\n')
@@ -203,13 +225,7 @@ stashRouter.get(
     const repoPath = req.repoPath as string;
     const safeRef = stashRef(req.query['ref']);
 
-    const nameStatus = await runGitCommand(repoPath, [
-      'stash',
-      'show',
-      '--name-status',
-      '--format=',
-      safeRef
-    ]);
+    const nameStatus = await showStash(repoPath, ['--name-status', '--format='], safeRef);
 
     const files = nameStatus.stdout
       .split('\n')
@@ -223,12 +239,9 @@ stashRouter.get(
         };
       });
 
-    const patch = await runGitCommand(
-      repoPath,
-      ['stash', 'show', '-p', '--no-color', '--no-ext-diff', safeRef],
-      null,
-      { binaryStdout: true }
-    );
+    const patch = await showStash(repoPath, ['-p', '--no-color', '--no-ext-diff'], safeRef, {
+      binaryStdout: true
+    });
 
     const parsed = parseStructuredDiff(bytesToTransport(patch.stdoutBuffer ?? Buffer.alloc(0)));
 
