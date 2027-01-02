@@ -500,10 +500,9 @@ export interface CommitSearchInput {
 }
 
 export const searchCommits = (input: CommitSearchInput) =>
-  api.get<Api.Ok & { commits: Commit[]; hasMore: boolean; skip: number; limit: number }>(
-    '/api/git/search/commits',
-    { query: { ...input } }
-  );
+  api.get<
+    Api.Ok & { commits: Commit[]; hasMore: boolean; nextSkip: number; skip: number; limit: number }
+  >('/api/git/search/commits', { query: { ...input } });
 
 export interface CompareResult extends Api.Ok {
   base: string;

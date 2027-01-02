@@ -169,6 +169,23 @@ describe('stashing part of the working tree', () => {
     expect(git(repo, 'stash', 'list').trim()).toBe('');
   });
 
+  it('puts the staged changes back when git will not make the stash', async () => {
+    const repo = repoForStashing();
+    const before = status(repo);
+    const diff = await structuredDiff(repo, 'lines.txt');
+    // Git refuses to make a commit for somebody without a name.
+    git(repo, 'config', 'user.name', '');
+
+    await api(repo)
+      .post('/api/git/stash')
+      .send({ selections: [{ filePath: 'lines.txt', hunkIds: [diff.hunks[0]?.id] }] })
+      .expect(500);
+
+    expect(status(repo)).toEqual(before);
+    expect(git(repo, 'show', ':other.txt')).toBe('untouched\nSTAGED\n');
+    expect(git(repo, 'stash', 'list').trim()).toBe('');
+  });
+
   it('refuses a partial stash of a file git does not track yet', async () => {
     const repo = createRepoWithHistory();
     writeFile(repo, 'fresh.txt', 'a\nb\n');
@@ -284,6 +301,39 @@ describe('browsing stashes', () => {
     expect(status(repo)).toEqual([]);
   });
 
+  it('shows and finds the new files a stash holds', async () => {
+    const repo = createRepoWithHistory();
+    writeFile(repo, 'README.md', '# Changed\n');
+    writeFile(repo, 'notes/fresh.txt', 'first\nsecond\n');
+    await api(repo)
+      .post('/api/git/stash')
+      .send({ message: 'wip', includeUntracked: true })
+      .expect(200);
+
+    const shown = await api(repo)
+      .get('/api/git/stash/show')
+      .query({ ref: 'stash@{0}' })
+      .expect(200);
+
+    expect(shown.body.files).toEqual(
+      expect.arrayContaining([
+        { status: 'M', path: 'README.md' },
+        { status: 'A', path: 'notes/fresh.txt' }
+      ])
+    );
+    expect(shown.body.files).toHaveLength(2);
+    expect(
+      shown.body.diff.map((file: { additions: number }) => file.additions).sort()
+    ).toEqual([1, 2]);
+
+    const found = await api(repo)
+      .get('/api/git/stash/search')
+      .query({ query: 'fresh' })
+      .expect(200);
+    expect(found.body.stashes).toHaveLength(1);
+    expect(found.body.stashes[0].matchedFiles).toEqual(['notes/fresh.txt']);
+  });
+
   it('starts a branch from a stash', async () => {
     const repo = createRepoWithHistory();
     writeFile(repo, 'README.md', '# Changed\n');
@@ -364,6 +414,67 @@ describe('searching commits', () => {
       .expect(200);
 
     expect(body.commits[0].hash).toBe(hash);
+  });
+
+  it('reads the term and the author as text, not as a pattern', async () => {
+    const repo = repoWithSearchableHistory();
+    git(repo, 'commit', '--allow-empty', '-m', '[WIP] half done');
+    git(
+      repo,
+      '-c',
+      'user.name=release[bot]',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'chore: release'
+    );
+
+    const byTerm = await api(repo)
+      .get('/api/git/search/commits')
+      .query({ query: '[wip]' })
+      .expect(200);
+    expect(byTerm.body.commits.map((commit: { message: string }) => commit.message)).toEqual([
+      '[WIP] half done'
+    ]);
+
+    const byAuthor = await api(repo)
+      .get('/api/git/search/commits')
+      .query({ author: 'release[bot]' })
+      .expect(200);
+    expect(byAuthor.body.commits.map((commit: { message: string }) => commit.message)).toEqual([
+      'chore: release'
+    ]);
+  });
+
+  it('neither skips nor repeats a commit when a hash matches as well', async () => {
+    const repo = repoWithSearchableHistory();
+    const hash = git(repo, 'rev-parse', 'HEAD').trim();
+    const term = hash.slice(0, 10);
+    for (const label of ['one', 'two', 'three']) {
+      git(repo, 'commit', '--allow-empty', '-m', `revert ${term}, part ${label}`);
+    }
+
+    const seen: string[] = [];
+    let skip = 0;
+    for (let page = 0, more = true; more && page < 5; page += 1) {
+      const { body } = await api(repo)
+        .get('/api/git/search/commits')
+        .query({ query: term, limit: 2, skip })
+        .expect(200);
+      seen.push(...body.commits.map((commit: { message: string }) => commit.message));
+      skip = body.nextSkip;
+      more = body.hasMore;
+    }
+
+    expect(seen).toHaveLength(4);
+    expect(new Set(seen)).toEqual(
+      new Set([
+        'fix(beta): correct a rounding error',
+        `revert ${term}, part one`,
+        `revert ${term}, part two`,
+        `revert ${term}, part three`
+      ])
+    );
   });
 
   it('paginates without a second query to find out whether there is more', async () => {
